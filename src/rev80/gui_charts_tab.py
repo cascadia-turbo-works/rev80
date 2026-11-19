@@ -6,10 +6,12 @@ edit (which units, which channels, a new chart) are pure functions in
 `rev80.charts`; this module holds the widgets only.
 
 Edits go to a working copy. The dialog's Close calls `apply()`: the copy
-becomes the layout in effect (`collector.chart_set`). With live data, Close
-also saves `charts.yaml`. With a file on screen, Close changes the layout in
-effect only, and a later Save stores it in the measurement file; "Use for
-live data" copies the layout to `charts.yaml`.
+becomes the layout in effect (`collector.chart_set`). With a device
+connected, Close also saves `charts.yaml`. With no device (a file on screen,
+or nothing), Close changes the layout in effect only, and a later Save
+stores it in a measurement file; "Use for live data" copies the layout to
+`charts.yaml`. With no device, the channel roles, sensors and channel count
+are not known, so an edit is not valid for the device.
 
 The table never removes a channel because it is absent now: a checked
 channel that is not present shows "not present" and stays checked.
@@ -79,8 +81,9 @@ class ChartsTab:
             dpg.add_button(label="Use for live data", tag=ui.CHARTS_TAB_USE_LIVE,
                            callback=lambda: self.use_for_live_data(), show=False)
         self.host._tooltip(ui.CHARTS_TAB_USE_LIVE,
-                           "A file is on screen: Close changes its layout only. "
-                           "This button also saves the layout for live data (charts.yaml).")
+                           "No device is connected: Close changes the layout on "
+                           "screen only. This button also saves the layout for "
+                           "live data (charts.yaml).")
         dpg.add_text("", tag=ui.CHARTS_TAB_STATUS, color=_c('ON_SURFACE'))
 
     def populate(self) -> None:

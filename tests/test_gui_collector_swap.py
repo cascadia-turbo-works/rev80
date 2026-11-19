@@ -219,7 +219,7 @@ def test_collector_is_assigned_only_in_init_and_replace():
     src = inspect.getsource(GUI)
     assigned = [line.strip() for line in src.splitlines()
                 if 'self.collector = ' in line]
-    assert assigned == ['self.collector = rev80.DataCollector()',
+    assert assigned == ['self.collector = rev80.DataCollector(config=self._startup_settings())',
                         'self.collector = new']
 
 
@@ -252,7 +252,7 @@ def test_connect_after_a_file_load_uses_charts_yaml_not_the_file_layout(app, tmp
 
 
 def test_live_data_on_screen(app, tmp_path):
-    assert app._live_data_on_screen()              # start: nothing loaded
+    assert not app._live_data_on_screen()          # start: no device
     assert app._on_load_file(_measurement_file(tmp_path))
     assert not app._live_data_on_screen()          # a file, no device
     app.collector.sensor = object()

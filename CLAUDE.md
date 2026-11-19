@@ -101,7 +101,7 @@ chain, stage by stage". The facts that an agent gets wrong most often:
   channel that cannot show the chart unit gets an empty series and the
   reason in its legend, never mV under an engineering-unit axis.
   The Charts tab (`gui_charts_tab.ChartsTab`) edits a working copy; Close
-  saves `charts.yaml` with live data only. **A file's layout must never
+  saves `charts.yaml` only with a device connected. **A file's layout must never
   reach `charts.yaml` or the next live collector**, except by "Use for
   live data".
 - The frame cache is a `deque` of `cache_frames` frames: 32 for an

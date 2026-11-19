@@ -492,14 +492,14 @@ def _trend_with_rpm(view, unit='in/s', mode='RMS'):
                                        amplitude_mode=mode, show_rpm=True, tach_channel=1),))
     view.rebuild()
     view.render(dc.snapshot(), force='c1')
-    return dpg.get_value(ui.chart_series('c1', 1))[:2]
+    return dpg.get_value(ui.chart_rpm('c1'))[:2]
 
 
 def test_shaft_speed_on_y2_skips_a_missing_reading(view):
     xs, ys = _trend_with_rpm(view)
     assert list(xs) == [0.0, 1.0, 1.5]
     assert list(ys) == pytest.approx([1800.0, 1806.0, 1803.0])
-    assert dpg.get_item_parent(ui.chart_series('c1', 1)) == dpg.get_alias_id(
+    assert dpg.get_item_parent(ui.chart_rpm('c1')) == dpg.get_alias_id(
         ui.chart_axis('c1', 'y2'))
 
 

@@ -292,8 +292,10 @@ DataCollector.receive_data()
   made at each dialog open. The rules of an edit are pure functions in
   `charts.py` (`unit_choices`, `new_chart`, `with_channel`, `with_xy`).
   Close calls `apply()`: an edited copy becomes `collector.chart_set`, and
-  with live data on screen (`GUI._live_data_on_screen()`) it is also
-  saved to `charts.yaml`. An unedited copy changes nothing.
+  with a device connected (`GUI._live_data_on_screen()`) it is also
+  saved to `charts.yaml`. With no device, the channel roles, sensors and
+  channel count are unknown (they are in the device YAML), so Close does
+  not save. An unedited copy changes nothing.
 - The GUI gives results to the monitor only for live frames
   (`GUI._monitor_accepts_frames()`). During a recording, the GUI refuses a
   file load, a session browse and a cache clear.
@@ -543,6 +545,14 @@ Precedence:
 4. Headless command-line options override the file for that run.
    `--channels` is also saved to the device file.
 5. `save_device_config()` writes only `channels` and `siggen`.
+
+**GUI startup with no device.** `GUI.__init__()` makes the first
+collector from the `acquisition:` block (`_startup_settings()`), before
+the widgets are made. It does not load a device YAML: which device
+connects is not known until one connects. Until then the collector has no
+channel roles, sensors or channel names, and `charts.yaml` is applied to
+that state. A connect loads the device YAML and builds the charts again.
+The Charts tab does not save `charts.yaml` in this state.
 
 Both front ends pass `monitor.compression_level` (gzip level 0 to 9,
 default 4) to the session. `compression_level` has no widget; set it in

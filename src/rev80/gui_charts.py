@@ -301,7 +301,7 @@ class ChartsView:
                     dpg.bind_item_theme(peaks, pt[ch % len(pt)])
         if spec.chart_type == 'trend' and spec.show_rpm and spec.tach_channel is not None:
             if dpg.does_item_exist(ui.chart_axis(cid, 'y2')):
-                tag = ui.chart_series(cid, spec.tach_channel)
+                tag = ui.chart_rpm(cid)
                 dpg.add_line_series([], [], tag=tag, parent=ui.chart_axis(cid, 'y2'),
                                     label=f'{self.collector.config.name_for(spec.tach_channel)}'
                                           f' shaft speed')
@@ -581,7 +581,7 @@ class ChartsView:
             if v is not None and math.isfinite(v):
                 xs.append(float(t))
                 ys.append(float(v))
-        self._set(ui.chart_series(spec.chart_id, spec.tach_channel), [xs, ys])
+        self._set(ui.chart_rpm(spec.chart_id), [xs, ys])
 
     def _draw_xy(self, spec, snapshot) -> None:
         """Channel Y against channel X, the same frame and the same unit and span."""
@@ -811,10 +811,11 @@ class ChartsView:
         """Empty every series and card: the cache was cleared."""
         for spec in self.layout.charts:
             cid = spec.chart_id
-            for ch in set(spec.channels) | ({spec.tach_channel} - {None}):
+            for ch in set(spec.channels):
                 for tag in (ui.chart_series(cid, ch), ui.chart_peaks(cid, ch)):
                     self._set(tag, [[], []])
                 self._set(ui.chart_one_x(cid, ch), [[]])
+            self._set(ui.chart_rpm(cid), [[], []])
             if spec.chart_type == 'spectrum':
                 self._update_cards(spec, dict.fromkeys(self._series_channels(spec)))
             tag = ui.chart_cursor(cid)

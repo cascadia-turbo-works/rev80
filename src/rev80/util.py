@@ -618,6 +618,17 @@ class UI_Elements:
         return f'CHART_{cid}_CH{ch}'
 
     @staticmethod
+    def chart_rpm(cid: str) -> str:
+        """The shaft-speed series on a trend chart's y2 axis.
+
+        Its own tag, not `chart_series(cid, tach_channel)`: the tachometer
+        channel can also be a vibration series of the same chart while its
+        role is not yet loaded (no device at startup), and two series with
+        one alias make dearpygui raise.
+        """
+        return f'CHART_{cid}_RPM'
+
+    @staticmethod
     def chart_peaks(cid: str, ch: int) -> str:
         return f'CHART_{cid}_PEAKS_CH{ch}'
 

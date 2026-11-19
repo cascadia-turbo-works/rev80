@@ -315,7 +315,7 @@ class GUI:
         self._render_errors: dict[str, int] = {}
         self._consecutive_render_errors: int = 0
         self._cleaned_up: bool = False
-        self.collector = rev80.DataCollector()
+        self.collector = rev80.DataCollector(config=self._startup_settings())
         # A collector that a worker thread loaded; the render thread swaps it
         # in on its next tick. See _replace_collector.
         self._pending_collector = None
@@ -1506,11 +1506,18 @@ class GUI:
         self._autoscale_pending = True
         collector.reprocess_last_block()
 
+    @staticmethod
+    def _stored_acquisition_settings() -> 'AcquisitionSettings | None':
+        """The `acquisition:` block of acquisition.yaml, or None for the code defaults.
+
+        Raises what `AcquisitionSettings.from_dict()` raises on a bad value.
+        """
+        acq_dict = _cfg.load_acquisition_config().get("acquisition", {})
+        return AcquisitionSettings.from_dict(acq_dict) if acq_dict else None
+
     def _build_live_collector(self, sensor) -> 'rev80.DataCollector':
         """A new collector with the acquisition.yaml settings, connected to `sensor`."""
-        acq_dict = _cfg.load_acquisition_config().get("acquisition", {})
-        config = AcquisitionSettings.from_dict(acq_dict) if acq_dict else None
-        new = rev80.DataCollector(config=config)
+        new = rev80.DataCollector(config=self._stored_acquisition_settings())
         new.chart_set = self._live_chart_set()
         new.connect_sensor(sensor)
         return new
@@ -1538,10 +1545,14 @@ class GUI:
         return cs if found else None
 
     def _live_data_on_screen(self) -> bool:
-        """True unless a file, a session or a burst is on screen with no device."""
-        if self.collector.sensor is not None:
-            return True
-        return self._browse_context.get('type', 'live') == 'live'
+        """True when a device is connected.
+
+        With no device, the collector has no channel roles, sensors or
+        channel count: those are in the device YAML. A chart layout edited
+        against that state is not valid for the device, so it must not
+        reach charts.yaml except by "Use for live data".
+        """
+        return self.collector.sensor is not None
 
     def _connect_device(self, sensor) -> bool:
         """Close the old device, then connect `sensor` in a new collector.
@@ -4497,6 +4508,25 @@ class GUI:
         # TODO: open the Device tab at startup when no device is found, so the
         #       user does not have to find the menu.
         # self._open_config_dialog(ui.CONFIG_TAB_DEVICE)
+
+    @classmethod
+    def _startup_settings(cls) -> 'AcquisitionSettings | None':
+        """The acquisition.yaml settings for the first collector, or None for the defaults.
+
+        The first collector needs them at construction: the frame cache takes
+        its depth then, and the widgets take their values from it. A bad file
+        is logged and gives the code defaults.
+
+        The device YAML is not loaded here. Which device connects is not
+        known until one connects, and roles from another device are wrong
+        state: a tachometer role on a vibration channel takes it out of
+        every result.
+        """
+        try:
+            return cls._stored_acquisition_settings()
+        except (TypeError, ValueError, KeyError) as exc:
+            log.warning("acquisition.yaml is not valid, using the defaults: %s", exc)
+            return None
 
     def _load_from_path(self, path_str: str) -> None:
         """Load an h5 file (v5 measurement or v6 monitor session) by path.

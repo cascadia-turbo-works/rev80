@@ -372,11 +372,12 @@ present.
 
 **Close** applies the layout:
 
-- With live data, Rev80 also saves the layout to `charts.yaml`.
-- With a file, a session or a burst on screen, Close changes the layout of
-  what is on screen only. **Save** then stores it in the measurement file.
-  To use the layout for live data too, click **Use for live data**. This
-  button shows only when a file is on screen.
+- With a device connected, Rev80 also saves the layout to `charts.yaml`.
+- With no device connected, Close changes the layout of what is on screen
+  only. This applies to a file, a session, a burst, or nothing on screen.
+  **Save** stores the layout in the measurement file. To use the layout for
+  live data too, click **Use for live data**. This button shows only when
+  no device is connected.
 
 ### Locks during a recording
 
