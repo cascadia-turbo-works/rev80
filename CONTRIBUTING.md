@@ -196,7 +196,8 @@ doc/
 | `envelope.py` | Envelope (demodulation) spectrum and `suggest_band()` |
 | `gui.py` | `GUI`: dearpygui layout, render loop, dialogs, file I/O, monitor card, session browser |
 | `gui_charts_tab.py` | `ChartsTab`: the Charts tab of the configuration dialog; edits a working copy of the layout, applied at Close |
-| `gui_charts.py` | `ChartsView`: one main-window tab for each chart of `DataCollector.chart_layout()`, the result cards of each spectrum chart, the renderers for each chart type, the envelope band controls |
+| `gui_charts.py` | `ChartsView`: one main-window tab for each page of `DataCollector.chart_layout()`, a pane in each frame, the renderers for each chart type, the summary pane (result cards in the record unit of each channel, reflowed to the pane width), the envelope band controls |
+| `gui_pages.py` | Page grids: `split_heights()`, `columns_for()`, `build_grid()` (child-window rows, a stretch table for the columns), `fit_rows()`, `SizeWatch` (a size reported once it is still for 0.3 s). Sizes come from measured items, never from an estimate of free screen space |
 | `headless.py` | `rev80 headless` / `rev80-headless`: the interval datalogger with no GUI |
 | `monitor/session.py` | `MonitorSession` and the shared session factory: `session_from()`, `channel_snapshot_for()`, `sensor_snapshot_for()`, `pre_buffer_frames_for()`, `required_cache_frames()` |
 | `monitor/gate.py` | `IntervalGate`: capture schedule on a fixed grid; burst entry and exit |
@@ -271,12 +272,21 @@ DataCollector.receive_data()
 - **The charts** (`gui_charts.ChartsView.render(snapshot)`): each chart asks
   for its own view, `result_view(snapshot, ch, chart unit, chart mode,
   n_averages)`, with N = the chart's `n_averages` clamped to `cache_frames`
-  when the chart averages, else 1. Only the chart on screen draws its
-  series. The cards of every spectrum chart update on each frame. A tab
-  change draws the new chart at once from the last snapshot
-  (`render(snapshot, force=chart_id)`), because dearpygui reports a new
-  tab's plot visible only after it draws it. The memo of the tick makes a
-  view that two charts share cost one computation.
+  when the chart averages, else 1. A summary card asks for the record view
+  of its channel (`unit=None`), so with averaging off it is the record
+  result. Only the panes on screen are drawn and computed; a pane on no
+  page has no widgets. A tab change draws the panes of the new page at once
+  from the last snapshot (`render(snapshot, force=page_id)`), because
+  dearpygui reports a new tab's frame visible only after it draws it. The
+  memo of the tick makes a view that two panes share cost one computation;
+  summaries draw first, and a result with peaks serves a spectrum's request
+  without peaks.
+- **Sizes** (`ChartsView.watch_sizes()`, once for each render tick): the
+  page on screen measures its host and each summary pane. A size that is
+  still for 0.3 s splits the rows again (`gui_pages.fit_rows()`) or sets
+  the card columns (`reflow_summary()`). A new column count builds the cards
+  again and redraws, because dearpygui's `move_item` takes about 0.4 s for
+  each item.
 - The layout in effect is `DataCollector.chart_layout()`: `chart_set`, else
   `default_chart_layout()` (`charts.default_layout()` of the vibration
   channels). A spectrum chart averages `n_averages_for(spec)` frames. The

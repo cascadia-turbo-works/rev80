@@ -232,9 +232,9 @@ This procedure uses the simulated sensor, so you can do it without a scope.
 6. Click **Close**. Rev80 applies all tabs and saves them.
 7. In the **Acquisition** card, click **Stopped** to start the stream. The
    button then shows **Running**.
-8. Read the result card for each channel in the right column, under the
-   name of the spectrum chart: **Overall**, **Crest** and **Kurt**, and the
-   peak table.
+8. Read the result card for each channel in the **Summary** pane at the
+   bottom of the page: **Overall**, **Crest** and **Kurt**, and the peak
+   table.
 9. Click **Running** to stop the stream.
 10. In the **File** card, type a note in **Measurement Notes**. Click
     **Save**.
@@ -266,16 +266,23 @@ The main window has three columns.
 
 **Center column (charts):**
 
-One tab for each chart of the chart layout. **Charts**, on the Channels
-card beside **Sensor**, opens the Charts tab of the configuration dialog. Each chart has one unit
-and one amplitude mode for all its series. The unit and mode on the Channels tab are
-the record unit: what Rev80 stores and trends.
+One tab for each page of the chart layout. A page is split into frames by
+its preset (for example `3 stacked 1:2:1` or `2x2`), and each frame shows
+one pane: a chart or a summary. **Charts**, on the Channels card beside
+**Sensor**, opens the Charts tab of the configuration dialog. Each chart has
+one unit and one amplitude mode for all its series. The unit and mode on the
+Channels tab are the record unit: what Rev80 stores and trends.
+
+The frames fill the page. Rev80 splits the page height by the preset ratios
+and splits it again 0.3 s after the window size stops changing. Drag the
+lower edge of a row, or a column border, to change a split; the next window
+resize resets it. An empty frame says how to fill it.
 
 - **Time waveform**: the band-limited waveform in the chart unit.
 - **Spectrum**: the amplitude spectrum from 0 Hz to F_max, with a 1x
   marker when a tachometer reads. It has no peak markers: click a legend
-  entry to hide a trace, and use the crosshair to read a line. The result
-  cards list the peaks.
+  entry to hide a trace, and use the crosshair to read a line. A Summary
+  pane lists the peaks.
 - **Trend**: the overall of each channel against time. The axis label shows
   the unit, the amplitude mode and the declared band. Burst trigger times
   show as vertical lines when you load a session. With **Shaft speed** on,
@@ -288,18 +295,30 @@ the record unit: what Rev80 stores and trends.
   [Envelope analysis](#envelope-analysis).
 - **XY**: channel Y against channel X, from the same frame, in one unit,
   with equal axis scales.
+- **Summary**: one result card for each channel. A card shows its channel
+  in the channel's record unit and mode, so channels with different units
+  can be on one summary. Each card has the **Overall**, **Crest** and
+  **Kurt**, the 1x level when a tachometer reads, the peak count ("N
+  peaks", "N peaks, showing M", "no significant peaks"), the averaging
+  count ("averaging N of M frames") when the summary averages, and the peak
+  table. Crest factor and kurtosis are never averaged. With averaging off,
+  a card shows the record result of the frame: the values that a monitor
+  recording stores. The cards fill the pane in as many columns as whole
+  cards fit, from one column in a narrow pane to one row in a wide pane.
+  When there are more cards than the height holds, the pane scrolls.
 
-The default layout has a Time waveform and a Spectrum chart, with all
-vibration channels, in the record unit and mode of the first. It has no
-Trend chart; use the Charts tab to add one.
+The default layout is one page, **Main**, `3 stacked 1:2:1`: a Time
+waveform, a Spectrum and a Summary, with all vibration channels. The two
+charts use the record unit and mode of the first channel. It has no Trend
+chart; use the Charts tab to add one.
 
 A channel that cannot show the chart unit has an empty series. Its legend
 label gives the reason, for example "Ch B: no sensor, cannot show in/s".
 Rev80 never shows mV on an engineering-unit axis. A note at the top of the
 tab lists the channels of the chart that it cannot show.
 
-Only the chart on screen is drawn on each frame. When you select a tab,
-Rev80 draws its chart at once from the frame on screen.
+Only the panes on screen are drawn and computed on each frame. When you
+select a tab, Rev80 draws its panes at once from the frame on screen.
 
 **Right column (results):**
 
@@ -309,15 +328,6 @@ Rev80 draws its chart at once from the frame on screen.
   browse a session.
 - One card for each enabled tachometer channel: the shaft speed, the
   reading quality, the edge count and the duty cycle.
-- One group of cards for each Spectrum chart, under a header with the name
-  of the chart. Click the header to open or close the group. The cards
-  update on each frame, also when the group is closed or the chart is not
-  on screen. Each card has the **Overall**, **Crest** and **Kurt**, the 1x
-  level when a tachometer reads, the peak count ("N peaks", "N peaks,
-  showing M", "no significant peaks"), the averaging count ("averaging N of
-  M frames") when the chart averages, and the peak table. The overall, the
-  1x level and the peaks are in the unit and mode of the chart. Crest
-  factor and kurtosis are never averaged.
 
 ### Configuration dialog
 

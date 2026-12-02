@@ -19,7 +19,7 @@ from rev80 import charts
 from rev80 import gui_charts
 from rev80 import simulation as sim
 from rev80.charts import ChartSet, ChartSpec
-from rev80.gui_charts import ChartsView, chart_id_of_tab, envelope_scale
+from rev80.gui_charts import ChartsView, envelope_scale, page_id_of_tab
 from rev80.scope_sensor import ScopeSensor
 from rev80.util import UI_Elements as ui
 from pipeline_helpers import tick
@@ -58,6 +58,8 @@ def _layout(*extra):
                   amplitude_mode='0-P'),
         ChartSpec('c3', 'trend', 'Trend', channels=(0,), unit='in/s',
                   amplitude_mode='RMS'),
+        ChartSpec('s1', 'summary', 'Summary', channels=(0, 1), unit='',
+                  amplitude_mode=''),
     ) + tuple(extra))
 
 
@@ -102,7 +104,6 @@ def view():
     dpg.create_context()
     with dpg.window():
         dpg.add_tab_bar(tag=ui.MAIN_CHART_TAB_BAR)
-        dpg.add_group(tag=ui.CHART_CARDS)
     v = ChartsView(_Host(_collector()))
     v.rebuild()
     yield v
@@ -110,8 +111,15 @@ def view():
 
 
 def _tab_ids():
+    """The page ids of the tabs, in order."""
     tabs = dpg.get_item_children(ui.MAIN_CHART_TAB_BAR, 1)
-    return [chart_id_of_tab(dpg.get_item_alias(t)) for t in tabs]
+    return [page_id_of_tab(dpg.get_item_alias(t)) for t in tabs]
+
+
+def _tab_panes(view):
+    """The pane ids of each tab's page, in order. A layout with no pages
+    has one page for each pane."""
+    return [[c for c in p.frames if c] for p in view._pages]
 
 
 def _xs(tag):
@@ -122,39 +130,88 @@ def _xs(tag):
 # Tabs and cards from the layout
 # ---------------------------------------------------------------------------
 
-def test_one_tab_for_each_chart_in_layout_order(view):
-    assert _tab_ids() == ['c1', 'c2', 'c3']
+def test_a_layout_with_no_pages_has_one_tab_for_each_pane(view):
+    assert _tab_ids() == ['p1', 'p2', 'p3', 'p4']
+    assert _tab_panes(view) == [['c1'], ['c2'], ['c3'], ['s1']]
 
 
-def test_cards_only_for_a_spectrum_chart(view):
-    assert dpg.does_item_exist(ui.card_group('c2'))
-    assert dpg.does_item_exist(ui.card('c2', 0))
-    assert not dpg.does_item_exist(ui.card_group('c1'))
-    assert not dpg.does_item_exist(ui.card_group('c3'))
+def test_cards_only_on_a_summary_pane(view):
+    assert dpg.does_item_exist(ui.card('s1', 0))
+    assert dpg.does_item_exist(ui.card('s1', 1))
+    assert not dpg.does_item_exist(ui.card('c2', 0))
 
 
-def test_the_selected_chart_stays_selected_over_a_rebuild(view):
-    dpg.set_value(ui.MAIN_CHART_TAB_BAR, ui.chart_tab('c2'))
-    assert view.selected_chart_id() == 'c2'
+def _paged(view, frames, preset='2x2'):
+    cs = _layout()
+    view.collector.chart_set = ChartSet(cs.charts, (charts.PageSpec('p1', 'Main', preset, frames),))
+    view.rebuild()
+
+
+def test_one_tab_for_each_page_with_its_panes_in_frames(view):
+    _paged(view, ('c2', 's1', None, 'c1'))
+    assert _tab_ids() == ['p1']
+    for cid in ('c2', 's1', 'c1'):
+        assert dpg.does_item_exist(ui.pane(cid))
+    assert dpg.does_item_exist(ui.chart_plot('c2'))
+
+
+def test_a_pane_on_no_page_is_not_built_or_drawn(view, monkeypatch):
+    _paged(view, ('c2', None, None, None))
+    assert not dpg.does_item_exist(ui.chart_plot('c1'))
+    assert not dpg.does_item_exist(ui.card('s1', 0))
+    calls = []
+    monkeypatch.setattr(view, 'on_screen', lambda cid: calls.append(cid) or True)
+    view.render(view.collector.snapshot())
+    assert calls == ['c2']
+
+
+def test_an_empty_frame_says_how_to_fill_it(view):
+    from rev80.gui_pages import EMPTY_FRAME_TEXT
+    _paged(view, ('c2', None, None, None))
+    host = ui.page_host('p1')
+    texts = [dpg.get_value(i) for i in _descendants(host)
+             if dpg.get_item_type(i) == 'mvAppItemType::mvText']
+    assert texts.count(EMPTY_FRAME_TEXT) == 3
+
+
+def _descendants(item):
+    out = []
+    for slot in (0, 1, 2, 3):
+        for child in dpg.get_item_children(item, slot) or []:
+            out.append(child)
+            out += _descendants(child)
+    return out
+
+
+def test_the_selected_page_stays_selected_over_a_rebuild(view):
+    dpg.set_value(ui.MAIN_CHART_TAB_BAR, ui.page_tab('p2'))
+    assert view.selected_page_id() == 'p2'
     view.collector.chart_set = _layout(
         ChartSpec('c4', 'spectrum', 'Second', channels=(0,), unit='in/s',
                   amplitude_mode='RMS'))
     view.rebuild()
-    assert _tab_ids() == ['c1', 'c2', 'c3', 'c4']
-    assert view.selected_chart_id() == 'c2'
+    assert _tab_ids() == ['p1', 'p2', 'p3', 'p4', 'p5']
+    assert view.selected_page_id() == 'p2'
 
 
-def test_a_removed_selected_chart_selects_the_first(view):
-    dpg.set_value(ui.MAIN_CHART_TAB_BAR, ui.chart_tab('c2'))
-    view.collector.chart_set = _layout().without('c2')
+def test_a_removed_selected_page_selects_the_first(view):
+    cs = _layout()
+    pages = (charts.PageSpec('p1', 'A', '1', ('c1',)), charts.PageSpec('p2', 'B', '1', ('c2',)))
+    view.collector.chart_set = ChartSet(cs.charts, pages)
     view.rebuild()
-    assert view.selected_chart_id() == 'c1'
+    dpg.set_value(ui.MAIN_CHART_TAB_BAR, ui.page_tab('p2'))
+    view.collector.chart_set = view.collector.chart_set.without_page('p2')
+    view.rebuild()
+    assert view.selected_page_id() == 'p1'
 
 
 def test_a_rebuild_does_not_duplicate_cards(view):
+    view.collector.chart_set = _layout(ChartSpec('c4', 'trend', 'T2', channels=(0,),
+                                                 unit='g', amplitude_mode='RMS'))
     view.rebuild()
-    groups = dpg.get_item_children(ui.CHART_CARDS, 1)
-    assert len(groups) == 1
+    cards = [i for i in _descendants(ui.summary_grid('s1'))
+             if dpg.get_item_alias(i) in (ui.card('s1', 0), ui.card('s1', 1))]
+    assert len(cards) == 2
 
 
 # ---------------------------------------------------------------------------
@@ -169,18 +226,24 @@ def test_a_chart_not_on_screen_is_not_drawn(view, monkeypatch):
     assert len(_xs(ui.chart_series('c3', 0))) == 2       # two trend points
 
 
-def test_the_cards_of_a_hidden_spectrum_chart_update(view, monkeypatch):
-    monkeypatch.setattr(view, 'on_screen', lambda cid: False)
+def test_a_summary_not_on_screen_is_not_computed(view, monkeypatch):
+    monkeypatch.setattr(view, 'on_screen', lambda cid: cid != 's1')
+    view.render(view.collector.snapshot())
+    assert dpg.get_value(ui.card('s1', 0, 'overall')) == '--'
+
+
+def test_a_summary_on_screen_shows_the_record_result(view, monkeypatch):
+    monkeypatch.setattr(view, 'on_screen', lambda cid: cid == 's1')
     snap = view.collector.snapshot()
     view.render(snap)
-    r = view.collector.result_view(snap, 0, 'g', '0-P', peaks=True)
-    assert dpg.get_value(ui.card('c2', 0, 'overall')) == f'{r.overall:.4f}'
+    r = view.collector.results_for(snap)[0]
+    assert dpg.get_value(ui.card('s1', 0, 'overall')) == f'{r.overall:.4f}'
 
 
 def test_force_draws_the_new_tab_at_once(view, monkeypatch):
     monkeypatch.setattr(view, 'on_screen', lambda cid: False)
     snap = view.collector.snapshot()
-    view.render(snap, force='c1')
+    view.render(snap, force='p1')
     r = view.collector.result_view(snap, 0, 'g', None, peaks=False)
     assert _xs(ui.chart_series('c1', 0)) == pytest.approx((r.time_vec * 1000.0).tolist())
 
@@ -205,7 +268,6 @@ def test_a_channel_with_no_sensor_has_an_empty_series_and_the_reason(view, monke
     label = dpg.get_item_label(ui.chart_series('c2', 1))
     assert label.endswith(charts.unreachable_reason(None, 'g'))
     assert _xs(ui.chart_series('c2', 1)) == []
-    assert dpg.get_value(ui.card('c2', 1, 'overall')) == '--'
 
 
 def test_an_absent_channel_stays_on_the_chart_and_says_so(view):
@@ -226,10 +288,10 @@ def test_a_chart_with_no_problem_hides_its_note(view):
 # Pure helpers
 # ---------------------------------------------------------------------------
 
-def test_chart_id_of_tab_inverts_chart_tab():
-    assert chart_id_of_tab(ui.chart_tab('c12')) == 'c12'
-    assert chart_id_of_tab('PLT_FREQ') is None
-    assert chart_id_of_tab('') is None
+def test_page_id_of_tab_inverts_page_tab():
+    assert page_id_of_tab(ui.page_tab('p12')) == 'p12'
+    assert page_id_of_tab('PLT_FREQ') is None
+    assert page_id_of_tab('') is None
 
 
 def test_envelope_scale_is_the_si_scale_and_the_mode():
@@ -277,11 +339,14 @@ def test_the_main_window_shows_the_charts_of_the_collector(monkeypatch, tmp_path
         dc.sensor = rev80.VibeSensor.simulated()
         app.collector = dc
         app._on_data_source_changed()
+        # No viewport: nothing reports visible. Draw the page as a tab change does.
+        monkeypatch.setattr(app._charts, 'on_screen', lambda cid: True)
         app._display_frame_inner()
-        assert _tab_ids() == ['c1', 'c2']
+        assert _tab_ids() == ['p1']
+        assert [c for c in app._charts._pages[0].frames] == ['c1', 'c2', 'c3']
         snap = dc.snapshot()
         r = dc.result_view(snap, 0, *dc.default_view_of(0), peaks=True)
-        assert dpg.get_value(ui.card('c2', 0, 'overall')) == f'{r.overall:.4f}'
+        assert dpg.get_value(ui.card('c3', 0, 'overall')) == f'{r.overall:.4f}'
         assert r.overall == pytest.approx(1.0, rel=1e-3)   # 100 mV at 100 mV/g
     finally:
         dpg.destroy_context()
@@ -305,26 +370,26 @@ def _shown_rows(cid, ch):
 
 
 def test_the_table_shows_exactly_the_new_rows(view):
-    view._update_peaks_table('c2', 0, _COLS, [(1.0, 0.5), (2.0, 0.25), (3.0, 0.1)])
-    view._update_peaks_table('c2', 0, _COLS, [(4.0, 0.9)])
-    assert _shown_rows('c2', 0) == [('4.0', '0.9')]
-    view._update_peaks_table('c2', 0, _COLS, [(4.0, 0.9), (5.0, 0.8)])
-    assert _shown_rows('c2', 0) == [('4.0', '0.9'), ('5.0', '0.8')]
+    view._update_peaks_table('s1', 0, _COLS, [(1.0, 0.5), (2.0, 0.25), (3.0, 0.1)])
+    view._update_peaks_table('s1', 0, _COLS, [(4.0, 0.9)])
+    assert _shown_rows('s1', 0) == [('4.0', '0.9')]
+    view._update_peaks_table('s1', 0, _COLS, [(4.0, 0.9), (5.0, 0.8)])
+    assert _shown_rows('s1', 0) == [('4.0', '0.9'), ('5.0', '0.8')]
 
 
 def test_after_a_clear_a_shorter_table_hides_the_old_rows(view):
-    view._update_peaks_table('c2', 0, _COLS, [(1.0, 0.5), (2.0, 0.25), (3.0, 0.1)])
+    view._update_peaks_table('s1', 0, _COLS, [(1.0, 0.5), (2.0, 0.25), (3.0, 0.1)])
     view.clear()
-    view._update_peaks_table('c2', 0, _COLS, [(1.0, 0.5)])
-    assert _shown_rows('c2', 0) == [('1.0', '0.5')]
+    view._update_peaks_table('s1', 0, _COLS, [(1.0, 0.5)])
+    assert _shown_rows('s1', 0) == [('1.0', '0.5')]
 
 
 def test_after_a_clear_a_longer_table_shows_the_hidden_rows(view):
-    view._update_peaks_table('c2', 0, _COLS, [(1.0, 0.5), (2.0, 0.25), (3.0, 0.1)])
-    view._update_peaks_table('c2', 0, _COLS, [(1.0, 0.5)])
+    view._update_peaks_table('s1', 0, _COLS, [(1.0, 0.5), (2.0, 0.25), (3.0, 0.1)])
+    view._update_peaks_table('s1', 0, _COLS, [(1.0, 0.5)])
     view.clear()
-    view._update_peaks_table('c2', 0, _COLS, [(1.0, 0.5), (2.0, 0.25)])
-    assert _shown_rows('c2', 0) == [('1.0', '0.5'), ('2.0', '0.25')]
+    view._update_peaks_table('s1', 0, _COLS, [(1.0, 0.5), (2.0, 0.25)])
+    assert _shown_rows('s1', 0) == [('1.0', '0.5'), ('2.0', '0.25')]
 
 
 # ---------------------------------------------------------------------------
@@ -340,13 +405,13 @@ def test_a_rebuild_requests_a_redraw(view):
 def test_clear_empties_every_part_of_a_card(view, monkeypatch):
     monkeypatch.setattr(view, 'on_screen', lambda cid: True)
     view.render(view.collector.snapshot())
-    assert _shown_rows('c2', 0)
+    assert _shown_rows('s1', 0)
     view.clear()
-    assert dpg.get_value(ui.card('c2', 0, 'overall')) == '--'
-    assert dpg.get_value(ui.card('c2', 0, 'scalars')) == 'Crest -   Kurt -'
-    assert dpg.get_value(ui.card('c2', 0, 'found')) == ''
-    assert dpg.get_value(ui.card('c2', 0, 'avg')) == ''
-    assert _shown_rows('c2', 0) == []
+    assert dpg.get_value(ui.card('s1', 0, 'overall')) == '--'
+    assert dpg.get_value(ui.card('s1', 0, 'scalars')) == 'Crest -   Kurt -'
+    assert dpg.get_value(ui.card('s1', 0, 'found')) == ''
+    assert dpg.get_value(ui.card('s1', 0, 'avg')) == ''
+    assert _shown_rows('s1', 0) == []
 
 
 def _tach_on_1(view):
@@ -373,7 +438,6 @@ def test_a_disabled_tachometer_is_still_not_a_vibration_series(view):
         ChartSpec('c4', 'spectrum', 'S', channels=(0, 3), unit='g', amplitude_mode='0-P'))
     view.rebuild()
     assert not dpg.does_item_exist(ui.chart_series('c4', 3))
-    assert not dpg.does_item_exist(ui.card('c4', 3))
 
 
 def test_xy_pairs_samples_of_the_same_time():
@@ -490,7 +554,7 @@ def _trend_with_rpm(view, unit='in/s', mode='RMS'):
     dc.chart_set = ChartSet((ChartSpec('c1', 'trend', 'T', channels=(0,), unit=unit,
                                        amplitude_mode=mode, show_rpm=True, tach_channel=1),))
     view.rebuild()
-    view.render(dc.snapshot(), force='c1')
+    view.render(dc.snapshot(), force='p1')
     return dpg.get_value(ui.chart_rpm('c1'))[:2]
 
 

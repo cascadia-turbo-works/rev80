@@ -324,7 +324,7 @@ class GUI:
         # Channel the Tachometer tab switched on implicitly when it was
         # claimed, so releasing the role can switch it back off again.
         self._tach_implicit_enable: int | None = None
-        # The chart tabs and the spectrum result cards. See gui_charts.py.
+        # The page tabs: charts and summary panes. See gui_charts.py, gui_pages.py.
         self._charts = ChartsView(self)
         # The Charts tab of the configuration dialog. See gui_charts_tab.py.
         self._charts_tab = ChartsTab(self)
@@ -796,7 +796,7 @@ class GUI:
     def _update_results_section_visibility(self):
         """Show the shaft-speed card of each enabled tachometer channel.
 
-        A vibration channel's results are on the cards of each spectrum
+        A vibration channel's results are on the cards of each summary
         chart (gui_charts.py). A tachometer produces no ChannelResult, so
         its card shows the shaft rate only.
         """
@@ -1006,15 +1006,15 @@ class GUI:
             self.collector.reprocess_last_block()
 
     def _on_chart_tab_change(self, sender=None, data=None):
-        """Draw the chart of the new tab at once, from the frame on screen.
+        """Draw the panes of the new page at once, from the frame on screen.
 
-        Only the chart on screen is drawn on each frame, so the new tab
+        Only the panes on screen are drawn on each frame, so the new page
         would otherwise be empty until the next frame arrives.
         """
         snap = getattr(self, '_last_snapshot', None)
-        cid = self._charts.selected_chart_id()
-        if snap is not None and cid is not None:
-            self._charts.render(snap, force=cid)
+        pid = self._charts.selected_page_id()
+        if snap is not None and pid is not None:
+            self._charts.render(snap, force=pid)
 
     @staticmethod
     def _tooltip(target, text: str, wrap: int = 320):
@@ -4319,8 +4319,8 @@ class GUI:
                                 dpg.add_theme_color(dpg.mvPlotCol_Line, color, category=dpg.mvThemeCat_Plots)
                         self._channel_themes.append(t)
 
-                    # One tab for each chart of the layout in effect.
-                    # ChartsView.rebuild() fills it.
+                    # One tab for each page of the layout in effect.
+                    # ChartsView.rebuild() fills it (gui_charts, gui_pages).
                     dpg.add_tab_bar(tag=ui.MAIN_CHART_TAB_BAR,
                                     callback=self._on_chart_tab_change)
 
@@ -4410,10 +4410,6 @@ class GUI:
                                 dpg.add_text("", tag=ui.ch_tach_detail(_ch),
                                              color=_c("MUTED"))
                         dpg.add_spacer(height=2)
-
-                    # Result cards of each spectrum chart, one collapsing
-                    # header for each chart. ChartsView.rebuild() fills it.
-                    dpg.add_group(tag=ui.CHART_CARDS)
 
         # Last: the tooltips need the locked controls to exist.
         dpg.bind_theme(self._create_disabled_theme())
@@ -4577,6 +4573,7 @@ class GUI:
                 # acquisition thread (GIL); the reverse points to the DSP.
                 with _profile.timed(_profile.GUI_FRAME):
                     self._poll_new_frames()
+                    self._charts.watch_sizes()
                     with _profile.timed(_profile.GUI_RENDER):
                         dpg.render_dearpygui_frame()
                 self._note_render_success()

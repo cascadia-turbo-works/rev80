@@ -93,13 +93,17 @@ chain, stage by stage". The facts that an agent gets wrong most often:
   acquisition thread never
   touches a widget. `collector.py`, `sample.py`, `picoscope.py` and `monitor/`
   do not import dearpygui.
-- **Charts.** `gui_charts.ChartsView` builds one tab for each chart of
-  `DataCollector.chart_layout()` and draws them. Each chart asks for its
-  own view in its own unit and mode; the record unit (Channels tab) sets
-  only what is stored and trended. Only the chart on screen draws its
-  series; the cards of every spectrum chart update on each frame. A
-  channel that cannot show the chart unit gets an empty series and the
-  reason in its legend, never mV under an engineering-unit axis.
+- **Charts.** `gui_charts.ChartsView` builds one tab for each page of
+  `DataCollector.chart_layout()`; a page is a preset split into frames
+  (`gui_pages`), one pane in each: a chart or a summary. Each chart asks
+  for its own view in its own unit and mode; each summary card asks for
+  its channel's record view. The record unit (Channels tab) sets only what
+  is stored and trended. Only the panes on screen are drawn and computed;
+  a pane on no page has no widgets. A channel that cannot show the chart
+  unit gets an empty series and the reason in its legend, never mV under
+  an engineering-unit axis. **No size may come from an estimate of free
+  screen space**: split a measured size, or fill the parent (-1). Do not
+  use `dpg.move_item` on a render path: it takes about 0.4 s.
   The Charts tab (`gui_charts_tab.ChartsTab`) edits a working copy; Close
   saves `charts.yaml` only with a device connected. **A file's layout must never
   reach `charts.yaml` or the next live collector**, except by "Use for

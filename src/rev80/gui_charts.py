@@ -1,23 +1,26 @@
-"""Main-window charts: one tab for each chart of the layout in effect.
+"""Main-window charts: one tab for each page of the layout in effect.
 
-`ChartsView` builds the tabs and the result cards from
-`DataCollector.chart_layout()` and draws them from one frame snapshot. The
-chart sets the unit and amplitude mode of every series on it; the record
-unit of a channel sets only what is stored.
+`ChartsView` builds one tab for each page of `DataCollector.chart_layout()`.
+A page is a preset split into frames (`gui_pages`); each frame holds a pane:
+a chart or a summary (the result cards). It draws them from one frame
+snapshot. A chart sets the unit and amplitude mode of every series on it; a
+summary card shows its channel in that channel's record unit and mode. The
+record unit sets only what is stored.
 
 Rules (CONTRIBUTING.md, "4.1 Threads and data flow"):
 
-- A chart's series are drawn only while the chart is on screen. The result
-  cards of every spectrum chart update on each frame, open or closed.
+- A pane is drawn only while it is on screen. A pane on no page is not
+  built, not drawn and not computed.
 - A channel that cannot show the chart unit, or that is not in the data,
   has an empty series and the reason in its legend label. Never mV under an
   engineering-unit axis.
-- Crest factor and kurtosis are never averaged; a spectrum chart averages
-  its own spectrum and overall over contiguous valid frames.
+- Crest factor and kurtosis are never averaged; a spectrum chart or a
+  summary averages its own spectrum and overall over contiguous valid
+  frames.
 
 Render thread only. The host is the GUI: it gives `collector`, the channel
-and peak themes, `_sect_theme`, `_tooltip()`, `_band_suffix()` and the
-time-window constants.
+themes, `_sect_theme`, `_tooltip()`, `_band_suffix()` and the time-window
+constants.
 """
 
 from __future__ import annotations
@@ -32,12 +35,17 @@ import rev80
 from rev80 import _profile
 from rev80 import charts as rev80_charts
 from rev80 import envelope as rev80_env
+from rev80 import gui_pages
 from rev80.util import UNIT_TO_SI, UI_Elements as ui, amplitude_scale
 
 log = logging.getLogger(__name__)
 
-#: Height of one result card in the results column.
+#: Height of one result card.
 CARD_HEIGHT = 232
+#: Width of one result card's content: the overall field, its label and the
+#: two-column peaks table. A property of the card, not of the screen: the
+#: summary grid has as many columns as whole cards fit in its pane.
+CARD_W = 300
 CARD_FIELD_W = 150
 # Ratio of a sample rate to the top of its anti-alias-protected band. The
 # same 2.56 as AcquisitionSettings.samplerate = 2.56 x maxfreq: at 25600 Hz
@@ -96,19 +104,20 @@ def same_time_indices(t_x: np.ndarray, t_y: np.ndarray) -> tuple[np.ndarray, np.
     return ix, iy
 
 
-def chart_id_of_tab(alias: str) -> str | None:
-    """The chart id of a tab alias from `ui.chart_tab()`, else None."""
-    if alias and alias.startswith('CHART_') and alias.endswith('_TAB'):
-        return alias[len('CHART_'):-len('_TAB')]
+def page_id_of_tab(alias: str) -> str | None:
+    """The page id of a tab alias from `ui.page_tab()`, else None."""
+    if alias and alias.startswith('PAGE_') and alias.endswith('_TAB'):
+        return alias[len('PAGE_'):-len('_TAB')]
     return None
 
 
 class ChartsView:
-    """The chart tabs and the spectrum result cards of the main window."""
+    """The page tabs of the main window: charts and summaries in frames."""
 
     def __init__(self, host):
         self.host = host
         self.layout = rev80_charts.ChartSet(())
+        self._pages: tuple = ()
         self._peak_rows: dict[tuple, int] = {}
         self._peak_state: dict[tuple, tuple] = {}
         self._time_x0_ms: dict[str, float] = {}
@@ -116,6 +125,13 @@ class ChartsView:
         self._burst_times: list[float] = []
         # _build_key() of the widgets on screen; None before the first build.
         self._built_key: tuple | None = None
+        # page id -> [(row item, ratio)], for gui_pages.fit_rows().
+        self._rows: dict[str, list] = {}
+        # summary id -> its card column count now.
+        self._summary_cols: dict[str, int] = {}
+        self._watch = gui_pages.SizeWatch()
+        # The last measured page-host height: the first split of a new build.
+        self._host_h = 0
 
     @property
     def collector(self):
@@ -129,7 +145,8 @@ class ChartsView:
         """Everything that the tabs, series labels, axis labels and cards show.
 
         Two equal keys give the same widgets. Over-inclusion costs only an
-        unnecessary build; a missing input leaves a label stale.
+        unnecessary build; a missing input leaves a label stale. The layout
+        holds the pages, so a page edit builds again.
         """
         cfg = self.collector.config
         layout = self.collector.chart_layout()
@@ -137,45 +154,43 @@ class ChartsView:
         channels = sorted({ch for spec in layout.charts for ch in spec.channels}
                           | {spec.tach_channel for spec in layout.charts
                              if spec.tach_channel is not None})
+        records = tuple((ch, self.collector.default_view_of(ch)) for ch in channels)
         return (id(self.collector), layout,
                 tuple(sorted(roles.items())), tuple(sorted(eus.items())),
                 tuple((ch, cfg.name_for(ch), cfg.role_for(ch)) for ch in channels),
-                self.host._band_suffix(), cfg.rotation_unit)
+                records, self.host._band_suffix(), cfg.rotation_unit)
 
     def rebuild(self) -> None:
-        """Build the tabs and the cards again from the layout in effect.
+        """Build the page tabs again from the layout in effect.
 
         When nothing that the widgets show has changed, keep them: a new plot
         starts at axes 0 to 1, and the user's zoom is lost. Otherwise build
         them again and autoscale on the next frame. Both request a redraw.
-        The selected chart stays selected if it is still in the layout.
+        The selected page stays selected if it is still in the layout.
         """
         key = self._build_key()
         if key == self._built_key:
             self.host._redraw()
             return
-        selected = self.selected_chart_id()
+        selected = self.selected_page_id()
         self.layout = self.collector.chart_layout()
+        self._pages = self.layout.effective_pages()
         self._peak_rows.clear()
         self._peak_state.clear()
         self._env_auto_band.clear()
         self._time_x0_ms.clear()
+        self._rows.clear()
+        self._summary_cols.clear()
+        self._watch.forget()
         roles, eus = self._channel_context()
         if dpg.does_item_exist(ui.MAIN_CHART_TAB_BAR):
             dpg.delete_item(ui.MAIN_CHART_TAB_BAR, children_only=True)
-            tab_charts = self._tab_charts()
-            for spec in tab_charts:
-                self._build_tab(spec, roles, eus)
-            keep = selected if any(c.chart_id == selected for c in tab_charts) else None
-            if keep is None and tab_charts:
-                keep = tab_charts[0].chart_id
+            for page in self._pages:
+                self._build_page(page, roles, eus)
+            ids = [p.page_id for p in self._pages]
+            keep = selected if selected in ids else (ids[0] if ids else None)
             if keep is not None:
-                dpg.set_value(ui.MAIN_CHART_TAB_BAR, ui.chart_tab(keep))
-        if dpg.does_item_exist(ui.CHART_CARDS):
-            dpg.delete_item(ui.CHART_CARDS, children_only=True)
-            for spec in self.layout.charts:
-                if spec.chart_type == 'spectrum':
-                    self._build_cards(spec, roles, eus)
+                dpg.set_value(ui.MAIN_CHART_TAB_BAR, ui.page_tab(keep))
         self.set_burst_lines(self._burst_times)
         if dpg.does_item_exist(ui.MAIN_CHART_TAB_BAR):
             self._built_key = key
@@ -184,11 +199,36 @@ class ChartsView:
         # The new series and cards are empty: draw the frame on screen again.
         self.host._redraw()
 
-    def _tab_charts(self) -> list:
-        """The charts that get a tab. A summary pane has no view yet (chart pages, P2)."""
-        return [c for c in self.layout.charts if c.chart_type != 'summary']
+    def _build_page(self, page, roles, eus) -> None:
+        pid = page.page_id
+        with dpg.tab(label=page.name, tag=ui.page_tab(pid), parent=ui.MAIN_CHART_TAB_BAR):
+            host = dpg.add_child_window(tag=ui.page_host(pid), border=False, height=-1,
+                                        no_scrollbar=True)
 
-    def selected_chart_id(self) -> str | None:
+        def build_frame(i: int, cell) -> None:
+            cid = page.frames[i]
+            spec = self.layout.chart(cid) if cid is not None else None
+            if spec is None:
+                dpg.add_text(gui_pages.EMPTY_FRAME_TEXT, parent=cell, color=_c('MUTED'), wrap=0)
+                return
+            with dpg.child_window(tag=ui.pane(cid), parent=cell, width=-1, height=-1,
+                                  border=False, no_scrollbar=spec.chart_type != 'summary'):
+                if spec.chart_type == 'summary':
+                    self._build_summary(spec, roles, eus)
+                else:
+                    self._build_chart(spec, roles, eus)
+
+        dpg.push_container_stack(host)
+        try:
+            self._rows[pid] = gui_pages.build_grid(host, page.preset, self._host_h, build_frame)
+        finally:
+            dpg.pop_container_stack()
+
+    def placed_ids(self) -> set:
+        """The ids of the panes on a page: the panes that have widgets."""
+        return {cid for p in self._pages for cid in p.frames if cid is not None}
+
+    def selected_page_id(self) -> str | None:
         if not dpg.does_item_exist(ui.MAIN_CHART_TAB_BAR):
             return None
         try:
@@ -196,7 +236,7 @@ class ChartsView:
             alias = dpg.get_item_alias(value) if value else ''
         except Exception:                                    # noqa: BLE001
             return None
-        return chart_id_of_tab(alias or '')
+        return page_id_of_tab(alias or '')
 
     def _channel_context(self) -> tuple[dict, dict]:
         """({ch: role}, {ch: sensor EU or None}) for the channels present."""
@@ -234,30 +274,30 @@ class ChartsView:
             return f'Amplitude, {unit} {mode}'
         return f'Amplitude, {unit}'
 
-    def _build_tab(self, spec, roles, eus) -> None:
+    def _build_chart(self, spec, roles, eus) -> None:
+        """A chart in the current container: its note, its controls and its plot."""
         cid = spec.chart_id
-        with dpg.tab(label=spec.name, tag=ui.chart_tab(cid), parent=ui.MAIN_CHART_TAB_BAR):
-            problems = rev80_charts.problems(spec, roles, eus)
-            dpg.add_text('; '.join(problems), tag=ui.chart_note(cid),
-                         color=_c('YELLOW'), wrap=0, show=bool(problems))
-            if spec.chart_type == 'envelope':
-                self._build_envelope_controls(spec)
-            x_label = {
-                'waveform': 'Time, ms', 'spectrum': 'Frequency, Hz', 'trend': 'Time, s',
-                'envelope': 'Modulation frequency, Hz',
-                'xy': f'{self._xy_name(spec, 0)}, {spec.unit}',
-            }[spec.chart_type]
-            y_label = (f'{self._xy_name(spec, 1)}, {spec.unit}' if spec.chart_type == 'xy'
-                       else self._y_label(spec))
-            with dpg.plot(width=-1, height=-1, tag=ui.chart_plot(cid), crosshairs=True,
-                          equal_aspects=spec.chart_type == 'xy'):
-                dpg.add_plot_legend(location=dpg.mvPlot_Location_East, tag=ui.chart_legend(cid))
-                dpg.add_plot_axis(dpg.mvXAxis, label=x_label, tag=ui.chart_axis(cid, 'x'))
-                dpg.add_plot_axis(dpg.mvYAxis, label=y_label, tag=ui.chart_axis(cid, 'y'))
-                if spec.chart_type == 'trend' and spec.show_rpm:
-                    dpg.add_plot_axis(dpg.mvYAxis2, label=self._rpm_axis_label(),
-                                      tag=ui.chart_axis(cid, 'y2'))
-            self._build_series(spec, roles, eus)
+        problems = rev80_charts.problems(spec, roles, eus)
+        dpg.add_text('; '.join(problems), tag=ui.chart_note(cid),
+                     color=_c('YELLOW'), wrap=0, show=bool(problems))
+        if spec.chart_type == 'envelope':
+            self._build_envelope_controls(spec)
+        x_label = {
+            'waveform': 'Time, ms', 'spectrum': 'Frequency, Hz', 'trend': 'Time, s',
+            'envelope': 'Modulation frequency, Hz',
+            'xy': f'{self._xy_name(spec, 0)}, {spec.unit}',
+        }[spec.chart_type]
+        y_label = (f'{self._xy_name(spec, 1)}, {spec.unit}' if spec.chart_type == 'xy'
+                   else self._y_label(spec))
+        with dpg.plot(label=spec.name, width=-1, height=-1, tag=ui.chart_plot(cid),
+                      crosshairs=True, equal_aspects=spec.chart_type == 'xy'):
+            dpg.add_plot_legend(location=dpg.mvPlot_Location_East, tag=ui.chart_legend(cid))
+            dpg.add_plot_axis(dpg.mvXAxis, label=x_label, tag=ui.chart_axis(cid, 'x'))
+            dpg.add_plot_axis(dpg.mvYAxis, label=y_label, tag=ui.chart_axis(cid, 'y'))
+            if spec.chart_type == 'trend' and spec.show_rpm:
+                dpg.add_plot_axis(dpg.mvYAxis2, label=self._rpm_axis_label(),
+                                  tag=ui.chart_axis(cid, 'y2'))
+        self._build_series(spec, roles, eus)
 
     def _xy_name(self, spec, i: int) -> str:
         if len(spec.channels) > i:
@@ -293,7 +333,7 @@ class ChartsView:
                 # diagnostic only relative to 1x.
                 # No peak markers: a marker series has no legend entry, so
                 # hiding a trace from the legend left its peaks on the plot.
-                # The crosshair identifies a line; the cards list the peaks.
+                # The crosshair identifies a line; a summary lists the peaks.
                 dpg.add_inf_line_series([], label=f'##onex_{cid}_{ch}',
                                         tag=ui.chart_one_x(cid, ch), parent=y_axis)
         if spec.chart_type == 'trend' and spec.show_rpm and spec.tach_channel is not None:
@@ -326,59 +366,153 @@ class ChartsView:
                 "resonance shows up. Leave the band at 0 to auto-select every frame.")
         dpg.add_text('', tag=ui.chart_env(cid, 'info'), color=_c('MUTED'))
 
-    def _build_cards(self, spec, roles, eus) -> None:
+    # ------------------------------------------------------------------
+    # Summary pane
+    # ------------------------------------------------------------------
+
+    def card_view(self, ch: int) -> tuple[str, str]:
+        """(unit, mode) of a summary card: the channel's record unit and mode."""
+        return self.collector.default_view_of(ch)
+
+    def _card_title(self, spec, ch, roles, eus) -> str:
+        """The channel name, or why it shows nothing: never mV under a unit label."""
+        name = self.collector.config.name_for(ch)
+        if ch not in roles:
+            return f'{name}: not present'
+        unit, _ = self.card_view(ch)
+        if not rev80_charts.unit_reachable(eus.get(ch), unit, 'spectrum'):
+            return f'{name}: {rev80_charts.unreachable_reason(eus.get(ch), unit)}'
+        return name
+
+    def _build_summary(self, spec, roles, eus, n_cols: int = 1) -> None:
+        """The cards of a summary in a table of `n_cols` columns.
+
+        `watch_sizes()` measures the pane and calls `reflow_summary()`.
+        """
+        cid = spec.chart_id
+        channels = self._series_channels(spec, roles)
+        self._summary_cols[cid] = n_cols
+        if not channels:
+            dpg.add_text('No channel selected.', color=_c('MUTED'))
+            return
+        with dpg.table(header_row=False, tag=ui.summary_grid(cid),
+                       policy=dpg.mvTable_SizingStretchSame, pad_outerX=False):
+            for _ in range(n_cols):
+                dpg.add_table_column()
+            for start in range(0, len(channels), n_cols):
+                with dpg.table_row():
+                    for ch in channels[start:start + n_cols]:
+                        self._build_card(spec, ch, roles, eus)
+
+    def reflow_summary(self, cid: str, width: float) -> bool:
+        """Card columns for a pane `width` wide. True when the grid was built again.
+
+        A width that keeps the column count changes nothing. A new count
+        builds the cards again and requests a redraw, which fills them from
+        the frame on screen (dearpygui's move_item takes about 0.4 s for each
+        item, so the cards are not moved).
+        """
+        spec = self.layout.chart(cid)
+        pane = ui.pane(cid)
+        if spec is None or not dpg.does_item_exist(pane):
+            return False
+        roles, eus = self._channel_context()
+        channels = self._series_channels(spec, roles)
+        n_cols = gui_pages.columns_for(width, CARD_W, len(channels))
+        if n_cols == self._summary_cols.get(cid):
+            return False
+        dpg.delete_item(pane, children_only=True)
+        for ch in channels:
+            self._peak_rows.pop((cid, ch), None)
+            self._peak_state.pop((cid, ch), None)
+        dpg.push_container_stack(pane)
+        try:
+            self._build_summary(spec, roles, eus, n_cols)
+        finally:
+            dpg.pop_container_stack()
+        self.host._redraw()
+        return True
+
+    def _build_card(self, spec, ch, roles, eus) -> None:
         cid = spec.chart_id
         band = self.host._band_suffix()
-        with dpg.collapsing_header(label=spec.name, default_open=True,
-                                   tag=ui.card_group(cid), parent=ui.CHART_CARDS):
-            for ch in self._series_channels(spec, roles):
-                with dpg.child_window(border=True, autosize_x=True, height=CARD_HEIGHT,
-                                      no_scrollbar=True, tag=ui.card(cid, ch)) as card:
-                    if self.host._sect_theme is not None:
-                        dpg.bind_item_theme(card, self.host._sect_theme)
-                    with dpg.group(horizontal=True):
-                        with dpg.drawlist(width=14, height=14):
-                            colours = self.host._channel_colors or [_c('BLUE')]
-                            dpg.draw_rectangle(pmin=(2, 2), pmax=(12, 12),
-                                               fill=colours[ch % len(colours)],
-                                               color=(0, 0, 0, 0), rounding=2)
-                        dpg.add_text(self._series_label(spec, ch, roles, eus))
-                    dpg.add_separator()
-                    dpg.add_input_text(label=f'Overall, {spec.unit} {spec.amplitude_mode}{band}',
-                                       tag=ui.card(cid, ch, 'overall'), readonly=True,
-                                       default_value='--', width=CARD_FIELD_W)
-                    sc = dpg.add_text('Crest -   Kurt -', tag=ui.card(cid, ch, 'scalars'),
-                                      color=_c('MUTED'))
-                    ox = dpg.add_text('', tag=ui.card(cid, ch, 'one_x'), color=_c('MUTED'),
-                                      show=False)
-                    dpg.add_text('', tag=ui.card(cid, ch, 'avg'), color=_c('MUTED'),
-                                 show=spec.averaging)
-                    dpg.add_text('', tag=ui.card(cid, ch, 'found'), color=_c('MUTED'))
-                    self.host._tooltip(
-                        ox,
-                        "Vibration level at 1x shaft rate.\n\n1x rarely lands on a bin "
-                        "centre, so this is the larger of the two bins straddling it -- no "
-                        "interpolation, the same rule the peak table uses.")
-                    self.host._tooltip(
-                        sc,
-                        "Crest factor = peak / RMS: 1.41 for a pure sine, ~3-4 for random "
-                        "noise, higher when the signal is impulsive.\n\nKurtosis = 3.0 for "
-                        "random noise, 1.5 for a pure sine. Above about 4 means impulsive. "
-                        "Neither is averaged.")
-                    dpg.add_table(header_row=True, row_background=True, borders_innerV=True,
-                                  no_host_extendX=True, tag=ui.card(cid, ch, 'peaks'))
+        unit, mode = self.card_view(ch)
+        with dpg.child_window(border=True, width=-1, height=CARD_HEIGHT,
+                              no_scrollbar=True, tag=ui.card(cid, ch)) as card:
+            if self.host._sect_theme is not None:
+                dpg.bind_item_theme(card, self.host._sect_theme)
+            with dpg.group(horizontal=True):
+                with dpg.drawlist(width=14, height=14):
+                    colours = self.host._channel_colors or [_c('BLUE')]
+                    dpg.draw_rectangle(pmin=(2, 2), pmax=(12, 12),
+                                       fill=colours[ch % len(colours)],
+                                       color=(0, 0, 0, 0), rounding=2)
+                dpg.add_text(self._card_title(spec, ch, roles, eus), tag=ui.card(cid, ch, 'title'))
+            dpg.add_separator()
+            dpg.add_input_text(label=f'Overall, {unit} {mode}{band}',
+                               tag=ui.card(cid, ch, 'overall'), readonly=True,
+                               default_value='--', width=CARD_FIELD_W)
+            sc = dpg.add_text('Crest -   Kurt -', tag=ui.card(cid, ch, 'scalars'),
+                              color=_c('MUTED'))
+            ox = dpg.add_text('', tag=ui.card(cid, ch, 'one_x'), color=_c('MUTED'),
+                              show=False)
+            dpg.add_text('', tag=ui.card(cid, ch, 'avg'), color=_c('MUTED'),
+                         show=spec.averaging)
+            dpg.add_text('', tag=ui.card(cid, ch, 'found'), color=_c('MUTED'))
+            self.host._tooltip(
+                ox,
+                "Vibration level at 1x shaft rate.\n\n1x rarely lands on a bin "
+                "centre, so this is the larger of the two bins straddling it -- no "
+                "interpolation, the same rule the peak table uses.")
+            self.host._tooltip(
+                sc,
+                "Crest factor = peak / RMS: 1.41 for a pure sine, ~3-4 for random "
+                "noise, higher when the signal is impulsive.\n\nKurtosis = 3.0 for "
+                "random noise, 1.5 for a pure sine. Above about 4 means impulsive. "
+                "Neither is averaged.")
+            dpg.add_table(header_row=True, row_background=True, borders_innerV=True,
+                          no_host_extendX=True, tag=ui.card(cid, ch, 'peaks'))
+
+    # ------------------------------------------------------------------
+    # Sizes: called on each render tick
+    # ------------------------------------------------------------------
+
+    def watch_sizes(self) -> None:
+        """Split the rows of the page on screen, and reflow its summaries,
+        after a size change that has been still for `gui_pages.RESIZE_SETTLE_S`.
+
+        Reads rectangle sizes only. Pages not on screen measure 0 and are
+        skipped; a tab change measures them then.
+        """
+        pid = self.selected_page_id()
+        page = next((p for p in self._pages if p.page_id == pid), None)
+        if page is None or not dpg.does_item_exist(ui.page_host(pid)):
+            return
+        size = self._watch.poll(('host', pid), dpg.get_item_rect_size(ui.page_host(pid)))
+        if size is not None:
+            self._host_h = size[1]
+            gui_pages.fit_rows(self._rows.get(pid, []), size[1])
+        for cid in page.frames:
+            if cid is None or cid not in self._summary_cols:
+                continue
+            pane = ui.pane(cid)
+            if not dpg.does_item_exist(pane):
+                continue
+            size = self._watch.poll(('pane', cid), dpg.get_item_rect_size(pane))
+            if size is not None:
+                self.reflow_summary(cid, size[0])
 
     # ------------------------------------------------------------------
     # Draw
     # ------------------------------------------------------------------
 
     def on_screen(self, cid: str) -> bool:
-        """True when the chart's plot is rendered. Fails open on a query error.
+        """True when the pane's frame is rendered. Fails open on a query error.
 
-        Queries the plot, not the tab: an unselected tab shows its header
-        button, so the tab always reports visible.
+        Queries the frame, not the tab: an unselected tab shows its header
+        button, so the tab always reports visible. False for a pane on no page.
         """
-        tag = ui.chart_plot(cid)
+        tag = ui.pane(cid)
         if not dpg.does_item_exist(tag):
             return False
         try:
@@ -387,27 +521,34 @@ class ChartsView:
             return True
 
     def n_averages_for(self, spec) -> int:
-        """The frames a spectrum chart averages, clamped to the cache depth."""
+        """The frames a spectrum chart or a summary averages, clamped to the cache depth."""
         return self.collector.n_averages_for(spec)
 
     def render(self, snapshot, force: str | None = None) -> None:
-        """Draw the charts on screen and the cards of every spectrum chart.
+        """Draw the panes on screen.
 
-        `force` is a chart id to draw also when it is not on screen yet: a
-        tab change. dearpygui reports a new tab's plot visible only after it
-        draws it.
+        `force` is a page id whose panes are drawn also when they are not on
+        screen yet: a tab change. dearpygui reports a new tab's frames
+        visible only after it draws them. Summaries draw first: they ask for
+        peaks, and a spectrum with the same settings then reuses their
+        transform (`DataCollector.result_view()` memo).
         """
         roles, _ = self._channel_context()
-        for spec in self.layout.charts:
-            visible = spec.chart_id == force or self.on_screen(spec.chart_id)
-            kind = spec.chart_type
-            if kind == 'spectrum':
-                views = self._spectrum_views(spec, snapshot, roles)
-                self._update_cards(spec, views)
-                if visible:
-                    self._draw_spectrum(spec, views)
-            elif not visible:
+        forced = set()
+        if force is not None:
+            page = next((p for p in self._pages if p.page_id == force), None)
+            forced = {c for c in page.frames if c is not None} if page else set()
+        placed = self.placed_ids()
+        specs = sorted((s for s in self.layout.charts if s.chart_id in placed),
+                       key=lambda s: s.chart_type != 'summary')
+        for spec in specs:
+            if not (spec.chart_id in forced or self.on_screen(spec.chart_id)):
                 continue
+            kind = spec.chart_type
+            if kind == 'summary':
+                self._update_cards(spec, self._summary_views(spec, snapshot, roles))
+            elif kind == 'spectrum':
+                self._draw_spectrum(spec, self._spectrum_views(spec, snapshot, roles))
             elif kind == 'waveform':
                 self._draw_waveform(spec, snapshot, roles)
             elif kind == 'trend':
@@ -422,6 +563,13 @@ class ChartsView:
     def _spectrum_views(self, spec, snapshot, roles) -> dict:
         n = self.n_averages_for(spec)
         return {ch: self.collector.result_view(snapshot, ch, spec.unit, spec.amplitude_mode,
+                                               n_averages=n, peaks=False)
+                for ch in self._series_channels(spec, roles)}
+
+    def _summary_views(self, spec, snapshot, roles) -> dict:
+        """Each card in its channel's record unit and mode (None: the record view)."""
+        n = self.n_averages_for(spec)
+        return {ch: self.collector.result_view(snapshot, ch, None, None,
                                                n_averages=n, peaks=True)
                 for ch in self._series_channels(spec, roles)}
 
@@ -475,7 +623,7 @@ class ChartsView:
             rows = list(zip(np.round(r.freq[top], 2).tolist(),
                             np.round(r.spectrum[top], 6).tolist()))
             self._update_peaks_table(
-                cid, ch, ['Frequency (Hz)', f'Amp., {r.unit} {spec.amplitude_mode}'], rows)
+                cid, ch, ['Frequency (Hz)', f'Amp., {r.unit} {r.amplitude_mode}'], rows)
 
     def _update_one_x_text(self, cid, ch, r) -> None:
         """The 1x level, or hidden with no shaft-speed reading: never 0.0."""
@@ -805,7 +953,7 @@ class ChartsView:
                 self._set(ui.chart_series(cid, ch), [[], []])
                 self._set(ui.chart_one_x(cid, ch), [[]])
             self._set(ui.chart_rpm(cid), [[], []])
-            if spec.chart_type == 'spectrum':
+            if spec.chart_type == 'summary':
                 self._update_cards(spec, dict.fromkeys(self._series_channels(spec)))
             tag = ui.chart_cursor(cid)
             if dpg.does_item_exist(tag):

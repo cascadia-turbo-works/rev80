@@ -587,12 +587,26 @@ class UI_Elements:
         return f'CH{ch}_RESULT_SECTION'
 
     # ── Charts (rev80.charts). Tags come from the chart_id, never the name.
-    MAIN_CHART_TAB_BAR = 'MAIN_CHART_TAB_BAR'
-    CHART_CARDS        = 'CHART_CARDS'     # the result cards of every spectrum chart
+    MAIN_CHART_TAB_BAR = 'MAIN_CHART_TAB_BAR'   # one tab for each page
 
     @staticmethod
-    def chart_tab(cid: str) -> str:
-        return f'CHART_{cid}_TAB'
+    def page_tab(pid: str) -> str:
+        return f'PAGE_{pid}_TAB'
+
+    @staticmethod
+    def page_host(pid: str) -> str:
+        """The child window that fills a page tab and holds its rows."""
+        return f'PAGE_{pid}_HOST'
+
+    @staticmethod
+    def pane(cid: str) -> str:
+        """The frame container that holds a pane (a chart or a summary)."""
+        return f'PANE_{cid}'
+
+    @staticmethod
+    def summary_grid(cid: str) -> str:
+        """The table of the cards of a summary pane."""
+        return f'SUMMARY_{cid}_GRID'
 
     @staticmethod
     def chart_plot(cid: str) -> str:
@@ -647,14 +661,9 @@ class UI_Elements:
         return f'CHART_{cid}_ENV_{part.upper()}'
 
     @staticmethod
-    def card_group(cid: str) -> str:
-        """The collapsing header that holds the cards of one spectrum chart."""
-        return f'CARD_{cid}_GROUP'
-
-    @staticmethod
     def card(cid: str, ch: int, part: str = '') -> str:
-        """A result card, or one of its fields: 'overall', 'scalars', 'one_x',
-        'avg', 'found' or 'peaks' (the table)."""
+        """A result card of a summary pane, or one of its fields: 'title',
+        'overall', 'scalars', 'one_x', 'avg', 'found' or 'peaks' (the table)."""
         return f'CARD_{cid}_CH{ch}' + (f'_{part.upper()}' if part else '')
 
     @staticmethod

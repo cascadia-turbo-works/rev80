@@ -19,10 +19,25 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   three rules: a pane is in one frame at most (placing it again moves it);
   a smaller preset or a removed page never deletes a pane (it is then on
   no page); a new pane goes to the first empty frame of the page. The
-  summary type has no unit and no mode. Model only: the main window and
-  the Charts tab do not show pages or summary panes yet.
+  summary type has no unit and no mode.
+
+- **Pages in the main window** (`gui_pages.py`). One tab for each page; the
+  frames are child windows at the preset ratios of the measured page
+  height, split again 0.3 s after a resize stops. An empty frame says how
+  to fill it. A pane on no page is not built and not computed.
+- **Summary pane.** The result cards are a pane of their own. Each card
+  shows its channel in that channel's record unit and mode; with averaging
+  off it is the record result of the frame. The cards reflow to the pane
+  width: as many columns as whole cards (300 px) fit.
 
 #### Changed
+- **The result cards left the spectrum chart and the right column.** A
+  summary is drawn only while it is on screen; before, the cards of every
+  spectrum updated on each frame. A layout from before gets a summary
+  beside each spectrum, so the cards stay on screen.
+- **A spectrum and a summary with the same view share one transform**: a
+  result with peaks serves a request without peaks in the memo of the
+  tick.
 - **The default layout is one page "Main", 3 stacked 1:2:1**: time
   waveform, spectrum, summary.
 - **A layout of version 1, or with no pages, is migrated at load**: one

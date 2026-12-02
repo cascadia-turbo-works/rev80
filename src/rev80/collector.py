@@ -1732,6 +1732,10 @@ class DataCollector:
             self._memo_snapshot = snapshot
         key = (id(sample), ch, unit, mode, n, bool(peaks))
         hit = self._memo.get(key)
+        if hit is None and not peaks:
+            # A result with peaks serves a request without: the same
+            # transform, and the caller ignores `peaks`.
+            hit = self._memo.get(key[:-1] + (True,))
         if hit is not None and hit[0] is sample:
             return hit[1]
 

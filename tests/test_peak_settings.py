@@ -113,7 +113,9 @@ def _three_tone_collector():
     dc = rev80.DataCollector(config=cfg)
     dc.init_trend_channels()
     dc.chart_set = ChartSet((ChartSpec('c1', 'spectrum', 'Spectrum', channels=(0,),
-                                       unit='mV', amplitude_mode='0-P'),))
+                                       unit='mV', amplitude_mode='0-P'),
+                             ChartSpec('s1', 'summary', 'Summary', channels=(0,),
+                                       unit='', amplitude_mode='')))
     view = sim._RawRateView(cfg)
     data = sum(sim.GenerateTone(view, ampl=100.0, freq=f, phase=0.7) for f in TONES_HZ)
     dc.receive_data({
@@ -130,7 +132,6 @@ def view():
     dpg.create_context()
     with dpg.window():
         dpg.add_tab_bar(tag=ui.MAIN_CHART_TAB_BAR)
-        dpg.add_group(tag=ui.CHART_CARDS)
     v = ChartsView(_Host(_three_tone_collector()))
     v.rebuild()
     yield v
@@ -152,8 +153,8 @@ def test_the_cards_show_at_most_peak_count_peaks(view, monkeypatch):
     assert n_found >= 3                       # the three tones
     view.collector.config.peak_count = 2
     view.render(snap)
-    assert _shown_rows('c1', 0) == 2
-    assert dpg.get_value(ui.card('c1', 0, 'found')) == f'{n_found} peaks, showing 2'
+    assert _shown_rows('s1', 0) == 2
+    assert dpg.get_value(ui.card('s1', 0, 'found')) == f'{n_found} peaks, showing 2'
 
 
 def test_the_spectrum_chart_has_no_peak_markers(view):
