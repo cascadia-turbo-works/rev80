@@ -15,6 +15,7 @@ Layout demo (untracked, local): `scripts/dpg_layout_demo.py`.
 |---|---|---|
 | 1 | 2026-12-02 | First plan. Owner decisions: child-window splits; rules 1 to 5; summary cards become a pane type; the layout format can change until 1.0.0 |
 | 2 | 2026-12-02 | Q1 to Q3 decided (D10 to D12): default layout is one page, 3 stacked 1:2:1; each card in its channel's record unit and mode; the card grid reflows to the measured pane width. Q4 added: peak threshold and peak count |
+| 3 | 2026-12-02 | D13: spectrum peak markers removed. Peak count moves to the summary pane; Q4 narrowed to the threshold, which the record path also uses |
 
 ## 1. Request
 
@@ -45,15 +46,16 @@ right column until R74).
 | D7 | Rule 5: the preset sets the ratios. A mouse drag of a frame edge lasts until the next resize of the page; it is not stored | 2026-12-02 |
 | D8 | The summary is a pane type of its own. It consumes the same transform as a spectrum (`result_view()`, peaks), and shows one card for each selected channel, in a table grid | 2026-12-02 |
 | D10 | Default layout: **one page**, preset `3 stacked 1:2:1`: time waveform on top, spectrum in the middle, summary at the bottom. All vibration channels on each. Replaces Q15 of the plot-setup plan | 2026-12-02 |
-| D11 | A summary pane has **no unit and no mode**. Each card shows its channel in that channel's record unit and mode (Channels tab), as `charts.record_view()` gives it. There is no shared axis, so one pane can mix units. Its settings: channels, averaging (on, N), peak threshold (dB) and peak count | 2026-12-02 |
+| D11 | A summary pane has **no unit and no mode**. Each card shows its channel in that channel's record unit and mode (Channels tab), as `charts.record_view()` gives it. There is no shared axis, so one pane can mix units. Its settings: channels, averaging (on, N) and peak count (D13). The peak threshold: Q4 | 2026-12-02 |
 | D12 | The card grid has **no column setting**. The pane reads its measured width and sets `columns = max(1, width // CARD_W)`: narrow gives one column, wider gives two, a wide short pane gives all cards in one row. It rebuilds the grid only when the column count changes | 2026-12-02 |
+| D13 | **No peak markers on a spectrum chart.** The mouse crosshair identifies a line. A spectrum view asks for no peaks (`peaks=False`), so it skips the peak search. The peak count becomes a setting of the summary pane; the global count control goes | 2026-12-02 |
 | D9 | The measurement file (6) and session file (7) versions stay. The layout format inside them (`chart_layout_json`) can change: version 6 is not released, and only test data files become invalid. `rev80 convert-0x` writes the new layout | 2026-12-02 |
 
 ## 3. Open questions
 
 | # | Question | Proposal |
 |---|---|---|
-| Q4 | Today the peak threshold (`config.peak_threshold_db`, Spectrum Setup) and the peak count (`FFT_PEAKS_DISPLAY_COUNT`) are global: they set the spectrum markers and the card tables together. D11 gives the summary pane its own. What sets the markers of a spectrum chart? | The spectrum chart gets the same two settings, and the global controls go. A connect moves the `acquisition.yaml` value into each spectrum and summary of `charts.yaml` once, as `migrate_chart_settings()` did for averaging. `result_view()` takes the threshold as an argument; the view cache key includes it |
+| Q4 | The peak threshold (`AcquisitionSettings.peak_threshold_db`) also sets the peaks of the record results. A monitor session stores the top 10 peaks of each capture (`monitor/writer.py`), headless logs the top 3, and the value is stored with the acquisition settings. Does the summary pane get its own threshold? | No: the threshold stays one acquisition setting (Spectrum Setup). With averaging off, a card then shows the same peaks that the session stores for that frame, so live and replay agree. A pane threshold would let the screen and the stored peaks disagree |
 
 ## 4. Model (`rev80.charts`, no dearpygui)
 
@@ -110,8 +112,7 @@ The last page cannot be removed (the same rule as the last chart).
 
 `CHART_TYPES` gets `'summary'`, label "Summary". It is in
 **not** in `MODE_CHART_TYPES`: it has no unit and no mode (D11). Its
-fields: `channels`, `averaging`, `n_averages`, `peak_threshold_db`,
-`peak_count`. `unit` and `amplitude_mode` stay empty. Each card uses
+fields: `channels`, `averaging`, `n_averages`, `peak_count` (D13). `unit` and `amplitude_mode` stay empty. Each card uses
 `charts.record_view(sensor_eu, target_unit, mode)` of its channel. A
 channel whose record unit is not reachable shows the reason on its card,
 never mV under a unit label. A tachometer channel is refused, as on every
@@ -215,8 +216,8 @@ today. A new save writes version 2.
 The Charts tab gets two sub-tabs:
 
 **Charts.** The current table, with the summary type in the type combo. A
-summary row has channels, averaging, peak threshold and peak count, and no
-unit column (D11). A new pane
+summary row has channels, averaging and peak count, and no unit column
+(D11). A new pane
 follows rule 3: the status line says where it went.
 
 **Pages.**
@@ -260,7 +261,7 @@ follows rule 3: the status line says where it went.
 | Step | Content | Verification |
 |---|---|---|
 | P1 | Model: presets, `PageSpec`, `ChartSet.pages`, edit functions, summary type, serialisation version 2, `migrated_layout()`, default layout (D10) | `test_charts.py`: rule 1 move; rule 2 for a smaller preset and a removed page; rule 3 with a free frame and with none; last page not removable; round trip through YAML; version 1 and no-pages migration; a bad frame entry, a duplicate placement and an unknown preset each give a warning and a valid set. Revert check for each rule |
-| P2 | Summary pane renderer; each card in its record unit; reflow; view cache; `ui.CHART_CARDS` removed; spectrum without cards | `test_gui_charts.py`: two channels with different record units on one pane, each card in its own unit; `columns_for(width)` pure tests (narrow 1, two card widths 2, wide all in one row); a width change that keeps the column count does not rebuild; summary cards equal to the old spectrum cards for the same unit and settings, on an off-bin tone with a non-zero phase (`test_measurement_validity.py` rules); one transform for a spectrum and a summary with equal settings (count the calls); a summary off screen is not computed; `GenerateBearingVibration` for crest and kurtosis. Equality, not tolerance, for the moved card values |
+| P2 | Summary pane renderer; each card in its record unit; reflow; view cache; `ui.CHART_CARDS` removed; spectrum without cards and without peak markers (D13) | `test_gui_charts.py`: two channels with different record units on one pane, each card in its own unit; `columns_for(width)` pure tests (narrow 1, two card widths 2, wide all in one row); a width change that keeps the column count does not rebuild; summary cards equal to the old spectrum cards for the same unit and settings, on an off-bin tone with a non-zero phase (`test_measurement_validity.py` rules); one transform for a spectrum and a summary with equal settings (count the calls); a summary off screen is not computed; `GenerateBearingVibration` for crest and kurtosis. Equality, not tolerance, for the moved card values |
 | P3 | Pages in the main window: `gui_pages.py`, one tab for each page, empty-frame text, resize watch | `split_heights()` pure tests (last row `-1`, placeholder, gap); tabs from pages; tab change draws the new page; panes not on a page not built; unchanged layout keeps the axes; a dearpygui context with no viewport |
 | P4 | Pages sub-tab in the Charts tab | `test_gui_charts_tab.py`: combos per frame; rule 1 status text; preset change sends panes to "Not on a page"; add, remove, rename, reorder; Close with a device saves `charts.yaml`; a file's layout does not reach `charts.yaml`. Revert checks as in D3 of the plot-setup plan |
 | P5 | Files and converter | `test_file_layout.py`: version 2 in both file types; version 1 migrates; `test_convert_0x.py`: the converted layout has pages and a summary |
