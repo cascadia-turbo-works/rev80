@@ -163,11 +163,12 @@ class ChartsView:
         roles, eus = self._channel_context()
         if dpg.does_item_exist(ui.MAIN_CHART_TAB_BAR):
             dpg.delete_item(ui.MAIN_CHART_TAB_BAR, children_only=True)
-            for spec in self.layout.charts:
+            tab_charts = self._tab_charts()
+            for spec in tab_charts:
                 self._build_tab(spec, roles, eus)
-            keep = selected if self.layout.chart(selected or '') else None
-            if keep is None and self.layout.charts:
-                keep = self.layout.charts[0].chart_id
+            keep = selected if any(c.chart_id == selected for c in tab_charts) else None
+            if keep is None and tab_charts:
+                keep = tab_charts[0].chart_id
             if keep is not None:
                 dpg.set_value(ui.MAIN_CHART_TAB_BAR, ui.chart_tab(keep))
         if dpg.does_item_exist(ui.CHART_CARDS):
@@ -182,6 +183,10 @@ class ChartsView:
             self.host._autoscale_pending = True
         # The new series and cards are empty: draw the frame on screen again.
         self.host._redraw()
+
+    def _tab_charts(self) -> list:
+        """The charts that get a tab. A summary pane has no view yet (chart pages, P2)."""
+        return [c for c in self.layout.charts if c.chart_type != 'summary']
 
     def selected_chart_id(self) -> str | None:
         if not dpg.does_item_exist(ui.MAIN_CHART_TAB_BAR):

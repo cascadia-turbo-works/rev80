@@ -1349,24 +1349,50 @@ display unit and amplitude mode are channel settings, not sensor settings.
 The chart layout for live data. The **Charts** tab writes it when you close
 the dialog with live data on screen. Headless reads it and stores the
 layout in each session. If the file does not exist, Rev80 uses the default
-layout (a Time waveform and a Spectrum). If the file cannot be read or has
-no valid chart, Rev80 logs a warning, uses the default layout and does not
-change the file. Rev80 skips an invalid chart entry and logs it.
+layout (a Time waveform, a Spectrum and a Summary). If the file cannot be
+read or has no valid chart, Rev80 logs a warning, uses the default layout
+and does not change the file. Rev80 skips an invalid chart entry and logs
+it.
+
+The file has panes (`charts`) and pages (`pages`). A page is one tab of the
+main window: a preset split into frames, with one pane or none in each
+frame. A pane is in one frame at most. A pane in no frame is kept, but not
+shown. Rev80 repairs a bad page entry and logs a warning: a frame that names
+no pane, or a pane already placed, becomes empty; a page with an unknown
+preset is skipped. A file of version 1, or one with no `pages`, gets one page
+for each chart; a spectrum gets a summary pane beside it (preset
+`main + side 3:1`). Rev80 writes version 2 at the next save.
 
 ```yaml
-version: 1
+version: 2
 charts:
 - chart_id: c1              # stable; do not change it
-  chart_type: spectrum      # waveform, spectrum, trend, envelope, xy
+  chart_type: spectrum      # waveform, spectrum, trend, envelope, xy, summary
   name: Spectrum
   channels: [0, 1]          # xy: [x, y]
-  unit: in/s
-  amplitude_mode: RMS       # '' for waveform and xy
+  unit: in/s                # '' for summary: each card uses its channel's unit
+  amplitude_mode: RMS       # '' for waveform, xy and summary
   show_rpm: false           # trend: shaft speed on y2
   tach_channel: null
-  averaging: true           # spectrum
+  averaging: true           # spectrum and summary
   n_averages: 8
+pages:
+- page_id: p1               # stable; do not change it
+  name: Main
+  preset: 3 stacked 1:2:1   # see below
+  frames: [c2, c1, c3]      # row by row; null for an empty frame
 ```
+
+| Preset | Frames |
+|---|---|
+| `1` | 1 |
+| `2 side by side` | 2, equal widths |
+| `main + side 3:1` | 2, widths 3:1 |
+| `2 stacked` | 2, equal heights |
+| `3 stacked 1:2:1` | 3, heights 1:2:1 |
+| `3 side by side` | 3, equal widths |
+| `2 over 1` | 2 on top, 1 below |
+| `2x2` | 4 |
 
 ### Logging
 

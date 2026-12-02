@@ -186,7 +186,7 @@ doc/
 | `simulation.py` | `SimulatedSensor` and the signal generators |
 | `scope_sensor.py` | `ScopeSensor`: IEPE sensor name, sensitivity (mV per EU), engineering units, UUID, notes |
 | `scope_sensor_registry.py` | `ScopeSensorRegistry`: the YAML sensor library |
-| `charts.py` | The chart layout: `ChartSpec`, `ChartSet`, the unit rule `unit_reachable()` (also used by the collector views), `problems()`, `default_layout()`, `charts.yaml` load and save. No dearpygui import |
+| `charts.py` | The chart layout: panes (`ChartSpec`), pages (`PageSpec`, `PRESETS`) and `ChartSet` with the page edits (a pane is in one frame at most; a smaller preset or a removed page never deletes a pane), the unit rule `unit_reachable()` (also used by the collector views), `problems()`, `default_layout()`, `migrated_layout()` for a layout with no pages, `charts.yaml` load and save. No dearpygui import |
 | `convert_0x.py` | `rev80 convert-0x`: a converted copy of a 0.x data file, with the default chart layout. Reads with `h5py` only; the app has no reader for the 0.x layouts |
 | `config.py` | Config directory, YAML load and save (atomic), built-in defaults, `channel_role_state()`, `charts_config_path()` |
 | `sample.py` | `AcquisitionSettings`, `VibeSample`, `ChannelResult` |

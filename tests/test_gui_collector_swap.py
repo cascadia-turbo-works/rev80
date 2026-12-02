@@ -266,7 +266,7 @@ def test_connect_moves_the_old_chart_settings_to_charts_yaml(app):
     cfg_mod.save_acquisition_config(data)
     assert app._connect_device(rev80.VibeSensor.simulated())
     layout = app.collector.chart_set
-    assert [c.chart_type for c in layout.charts] == ['waveform', 'spectrum', 'envelope']
+    assert [c.chart_type for c in layout.charts] == ['waveform', 'spectrum', 'summary', 'envelope']
     assert layout.charts[1].n_averages == 6
     assert cfg_mod.charts_config_path().exists()
     assert 'envelope_enabled' not in cfg_mod.load_acquisition_config()['acquisition']

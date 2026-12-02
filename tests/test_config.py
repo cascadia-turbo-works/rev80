@@ -398,7 +398,7 @@ def test_old_chart_settings_move_to_charts_yaml_once(tmp_path):
                     'averaging_enabled': True, 'n_averages': 6})
     with patch('rev80.config.config_dir', return_value=vc):
         layout = cfg.migrate_chart_settings(_base, 'g')
-        assert [c.chart_type for c in layout.charts] == ['waveform', 'spectrum', 'envelope']
+        assert [c.chart_type for c in layout.charts] == ['waveform', 'spectrum', 'summary', 'envelope']
         assert (layout.charts[1].averaging, layout.charts[1].n_averages) == (True, 6)
         assert charts.load_chart_set(vc / 'charts.yaml', lambda: None) == (layout, True)
         acq = _read_acq(vc)

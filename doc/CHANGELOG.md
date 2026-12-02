@@ -9,6 +9,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### feat/chart-pages — R33: pages of panes (2026-12-02)
+
+#### Added
+- **Chart layout version 2: pages and a summary pane type** (`rev80.charts`).
+  A page is a preset (`1`, `2 side by side`, `main + side 3:1`,
+  `2 stacked`, `3 stacked 1:2:1`, `3 side by side`, `2 over 1`, `2x2`)
+  split into frames, with one pane or none in each frame. The edits keep
+  three rules: a pane is in one frame at most (placing it again moves it);
+  a smaller preset or a removed page never deletes a pane (it is then on
+  no page); a new pane goes to the first empty frame of the page. The
+  summary type has no unit and no mode. Model only: the main window and
+  the Charts tab do not show pages or summary panes yet.
+
+#### Changed
+- **The default layout is one page "Main", 3 stacked 1:2:1**: time
+  waveform, spectrum, summary.
+- **A layout of version 1, or with no pages, is migrated at load**: one
+  page for each chart; a spectrum gets a summary pane with its channels
+  and averaging, beside it in `main + side 3:1`. A bad page entry is
+  repaired with a warning. `charts.yaml` and `chart_layout_json` are
+  written as version 2.
+
 ### feat/plot-setup — release 1.0.0 work: charts (2026-10-20)
 
 #### Added

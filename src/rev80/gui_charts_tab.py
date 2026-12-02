@@ -72,7 +72,8 @@ class ChartsTab:
         dpg.add_spacer(height=6)
         with dpg.group(horizontal=True):
             dpg.add_combo(
-                [rev80_charts.CHART_TYPE_LABELS[t] for t in rev80_charts.CHART_TYPES],
+                [rev80_charts.CHART_TYPE_LABELS[t] for t in rev80_charts.CHART_TYPES
+                 if t != 'summary'],
                 default_value=rev80_charts.CHART_TYPE_LABELS['spectrum'],
                 tag=ui.CHARTS_TAB_ADD_TYPE, width=160)
             dpg.add_button(label="+", tag=ui.CHARTS_TAB_ADD, width=30,
@@ -111,8 +112,10 @@ class ChartsTab:
                        policy=dpg.mvTable_SizingFixedFit):
             for label in ('', 'Type', 'Name', 'Channels', 'Unit', 'Options'):
                 dpg.add_table_column(label=label)
+            # A summary pane has no row yet (chart pages, P2): it keeps its settings.
             for spec in self.working.charts:
-                self._build_row(spec, roles, eus)
+                if spec.chart_type != 'summary':
+                    self._build_row(spec, roles, eus)
         if not self.working.charts:
             dpg.add_text("No chart. Select a type and click +.",
                          parent=ui.CHARTS_TAB_TABLE_GROUP, color=_c('YELLOW'))

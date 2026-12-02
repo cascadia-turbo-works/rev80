@@ -166,7 +166,7 @@ def test_no_or_a_bad_layout_gives_the_default_and_a_warning(measurement, stored,
     # The record view of the file's channel 0: its sensor's EU (g), not mV.
     # The load runs before a front end assigns the file's sensors.
     assert dc.chart_set == charts.default_layout([0], lambda ch: ('g', '0-P'))
-    assert [c.unit for c in dc.chart_set.charts] == ['g', 'g']
+    assert [c.unit for c in dc.chart_set.charts] == ['g', 'g', '']
     assert 'chart layout' in caplog.text
 
 

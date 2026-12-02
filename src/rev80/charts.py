@@ -7,6 +7,11 @@ converter for 0.x files and headless can use it.
 
 The layout is stored in `charts.yaml` (live data) and in each data file
 (`/metadata` attribute `chart_layout_json`). Both hold `ChartSet.to_dict()`.
+
+A layout has panes (`ChartSpec`: a chart or a summary) and pages
+(`PageSpec`: one main-window tab, a preset split into frames, one pane or
+none in each frame). A pane is in at most one frame; a pane in no frame is
+"not on a page" and is not shown.
 """
 
 from __future__ import annotations
@@ -23,14 +28,18 @@ from rev80.util import AMPLITUDE_MODES, EU_OPTIONS, integration_steps
 
 log = logging.getLogger(__name__)
 
-CHART_TYPES = ('waveform', 'trend', 'spectrum', 'envelope', 'xy')
+CHART_TYPES = ('waveform', 'trend', 'spectrum', 'envelope', 'xy', 'summary')
 CHART_TYPE_LABELS = {
     'waveform': 'Time waveform',
     'trend':    'Trend',
     'spectrum': 'Spectrum',
     'envelope': 'Envelope',
     'xy':       'XY',
+    'summary':  'Summary',
 }
+#: Pane types with no unit and no mode. A summary card shows its channel in
+#: that channel's record unit and mode: no axis is shared, so units can mix.
+UNITLESS_CHART_TYPES = frozenset({'summary'})
 #: Chart types that have an amplitude mode. A waveform and an XY plot show
 #: the signal itself.
 MODE_CHART_TYPES = frozenset({'spectrum', 'trend', 'envelope'})
@@ -38,8 +47,27 @@ MODE_CHART_TYPES = frozenset({'spectrum', 'trend', 'envelope'})
 UNITS = tuple(EU_OPTIONS)
 #: The most integration or differentiation steps from the sensor EU.
 MAX_INTEGRATION_STEPS = 2
-LAYOUT_VERSION = 1
+LAYOUT_VERSION = 2
 DEFAULT_N_AVERAGES = 8
+
+#: Page presets: name -> rows; a row is (row ratio, (column ratio, ...)).
+#: Frames are numbered in row-major order.
+PRESETS: dict[str, tuple] = {
+    '1':               ((1, (1,)),),
+    '2 side by side':  ((1, (1, 1)),),
+    'main + side 3:1': ((1, (3, 1)),),
+    '2 stacked':       ((1, (1,)), (1, (1,))),
+    '3 stacked 1:2:1': ((1, (1,)), (2, (1,)), (1, (1,))),
+    '3 side by side':  ((1, (1, 1, 1)),),
+    '2 over 1':        ((1, (1, 1)), (1, (1,))),
+    '2x2':             ((1, (1, 1)), (1, (1, 1))),
+}
+DEFAULT_PRESET = '1'
+
+
+def preset_frames(preset: str) -> int:
+    """The number of frames of `preset`. KeyError for an unknown preset."""
+    return sum(len(cols) for _, cols in PRESETS[preset])
 
 
 @dataclass(frozen=True)
@@ -84,13 +112,14 @@ class ChartSpec:
         if not isinstance(channels, (list, tuple)):
             raise TypeError('channels is not a list')
         tach = d.get('tach_channel')
+        unitless = chart_type in UNITLESS_CHART_TYPES
         return cls(
             chart_id=chart_id,
             chart_type=chart_type,
             name=str(d.get('name') or CHART_TYPE_LABELS[chart_type]),
             channels=tuple(int(c) for c in channels),
-            unit=str(d.get('unit') or 'mV'),
-            amplitude_mode=str(d.get('amplitude_mode') or ''),
+            unit='' if unitless else str(d.get('unit') or 'mV'),
+            amplitude_mode='' if unitless else str(d.get('amplitude_mode') or ''),
             show_rpm=bool(d.get('show_rpm', False)),
             tach_channel=None if tach is None else int(tach),
             averaging=bool(d.get('averaging', False)),
@@ -99,44 +128,200 @@ class ChartSpec:
 
 
 @dataclass(frozen=True)
+class PageSpec:
+    """One main-window tab: a preset split into frames, one pane id or None in each.
+
+    `page_id` is stable: widget tags come from it, never from the name.
+    """
+    page_id: str
+    name: str
+    preset: str = DEFAULT_PRESET
+    frames: tuple = ()
+
+    def __post_init__(self):
+        if self.preset not in PRESETS:
+            raise ValueError(f'unknown preset {self.preset!r}')
+        n = preset_frames(self.preset)
+        frames = tuple(self.frames)[:n]
+        object.__setattr__(self, 'frames', frames + (None,) * (n - len(frames)))
+
+    def evolve(self, **changes) -> 'PageSpec':
+        return dataclasses.replace(self, **changes)
+
+    def to_dict(self) -> dict:
+        return {'page_id': self.page_id, 'name': self.name, 'preset': self.preset,
+                'frames': list(self.frames)}
+
+
+def _new_id(prefix: str, used_ids: Iterable[str]) -> str:
+    """'<prefix><n>' with n above every used '<prefix><n>' id."""
+    ids = set(used_ids)
+    used = [int(i[len(prefix):]) for i in ids
+            if i.startswith(prefix) and i[len(prefix):].isdigit()]
+    n = max(used, default=0) + 1
+    while f'{prefix}{n}' in ids:
+        n += 1
+    return f'{prefix}{n}'
+
+
+@dataclass(frozen=True)
 class ChartSet:
-    """The charts in tab order. Every edit returns a new set."""
+    """The panes and the pages. Every edit returns a new set.
+
+    Construction keeps the frame rules, with no warning (a reader warns
+    before it constructs): a frame that names no pane in `charts`, and every
+    frame after the first that names the same pane, becomes empty. So an
+    edit that removes a pane needs no page edit.
+    """
     charts: tuple = ()
+    pages: tuple = ()
 
     def __post_init__(self):
         object.__setattr__(self, 'charts', tuple(self.charts))
+        ids = {c.chart_id for c in self.charts}
+        placed: set[str] = set()
+        pages = []
+        for page in self.pages:
+            frames = []
+            for cid in page.frames:
+                ok = cid is not None and cid in ids and cid not in placed
+                frames.append(cid if ok else None)
+                if ok:
+                    placed.add(cid)
+            pages.append(page.evolve(frames=tuple(frames)))
+        object.__setattr__(self, 'pages', tuple(pages))
+
+    # -- panes -------------------------------------------------------------
 
     def chart(self, chart_id: str) -> ChartSpec | None:
         return next((c for c in self.charts if c.chart_id == chart_id), None)
 
     def new_chart_id(self) -> str:
         """An id that no chart in the set has, and higher than every 'c<n>' id."""
-        used = [int(c.chart_id[1:]) for c in self.charts
-                if c.chart_id[:1] == 'c' and c.chart_id[1:].isdigit()]
-        n = max(used, default=0) + 1
-        ids = {c.chart_id for c in self.charts}
-        while f'c{n}' in ids:
-            n += 1
-        return f'c{n}'
+        return _new_id('c', (c.chart_id for c in self.charts))
 
     def with_chart(self, spec: ChartSpec) -> 'ChartSet':
+        """`spec` added and not on a page. See `with_new_chart()` to place it."""
         if self.chart(spec.chart_id) is not None:
             raise ValueError(f'chart id {spec.chart_id!r} is in use')
-        return ChartSet(self.charts + (spec,))
+        return ChartSet(self.charts + (spec,), self.pages)
 
     def replace_chart(self, spec: ChartSpec) -> 'ChartSet':
         return ChartSet(tuple(spec if c.chart_id == spec.chart_id else c
-                              for c in self.charts))
+                              for c in self.charts), self.pages)
 
     def without(self, chart_id: str) -> 'ChartSet':
-        return ChartSet(tuple(c for c in self.charts if c.chart_id != chart_id))
+        """The pane removed; its frame becomes empty."""
+        return ChartSet(tuple(c for c in self.charts if c.chart_id != chart_id), self.pages)
+
+    def with_new_chart(self, spec: ChartSpec, page_id: str | None) -> 'ChartSet':
+        """`spec` added to the first empty frame of `page_id`, else not on a page."""
+        cs = self.with_chart(spec)
+        page = cs.page(page_id) if page_id is not None else None
+        if page is None or None not in page.frames:
+            return cs
+        return cs.place(page.page_id, page.frames.index(None), spec.chart_id)
+
+    def unplaced(self) -> tuple:
+        """The panes on no page ("Not on a page"), in pane order."""
+        placed = {cid for p in self.pages for cid in p.frames if cid is not None}
+        return tuple(c for c in self.charts if c.chart_id not in placed)
+
+    def location(self, chart_id: str) -> tuple[str, int] | None:
+        """(page_id, frame) of a pane, or None when it is on no page."""
+        for page in self.pages:
+            if chart_id in page.frames:
+                return page.page_id, page.frames.index(chart_id)
+        return None
+
+    # -- pages -------------------------------------------------------------
+
+    def page(self, page_id: str) -> PageSpec | None:
+        return next((p for p in self.pages if p.page_id == page_id), None)
+
+    def _with_page(self, page: PageSpec) -> 'ChartSet':
+        return ChartSet(self.charts, tuple(page if p.page_id == page.page_id else p
+                                           for p in self.pages))
+
+    def _page_or_raise(self, page_id: str) -> PageSpec:
+        page = self.page(page_id)
+        if page is None:
+            raise KeyError(f'no page {page_id!r}')
+        return page
+
+    def place(self, page_id: str, frame: int, chart_id: str | None) -> 'ChartSet':
+        """`chart_id` (None: empty) in `frame` of `page_id`.
+
+        A pane is in at most one frame: it leaves the frame it was in, and
+        that frame becomes empty. The pane that was in `frame` goes to no
+        page.
+        """
+        page = self._page_or_raise(page_id)
+        if not 0 <= frame < len(page.frames):
+            raise IndexError(f'page {page_id!r} has no frame {frame}')
+        if chart_id is not None and self.chart(chart_id) is None:
+            raise KeyError(f'no pane {chart_id!r}')
+        pages = tuple(p.evolve(frames=tuple(None if c == chart_id else c for c in p.frames))
+                      if chart_id is not None else p for p in self.pages)
+        cs = ChartSet(self.charts, pages)
+        page = cs.page(page_id)
+        frames = list(page.frames)
+        frames[frame] = chart_id
+        return cs._with_page(page.evolve(frames=tuple(frames)))
+
+    def with_preset(self, page_id: str, preset: str) -> 'ChartSet':
+        """The page in `preset`. Frames keep their index; the panes of the
+        frames that the new preset does not have go to no page."""
+        page = self._page_or_raise(page_id)
+        return self._with_page(PageSpec(page.page_id, page.name, preset, page.frames))
+
+    def with_new_page(self, name: str, preset: str = DEFAULT_PRESET) -> 'ChartSet':
+        """A new, empty page at the end."""
+        pid = _new_id('p', (p.page_id for p in self.pages))
+        return ChartSet(self.charts, self.pages + (PageSpec(pid, name, preset),))
+
+    def without_page(self, page_id: str) -> 'ChartSet':
+        """The page removed; its panes go to no page. The last page stays."""
+        self._page_or_raise(page_id)
+        if len(self.pages) <= 1:
+            raise ValueError('the last page cannot be removed')
+        return ChartSet(self.charts, tuple(p for p in self.pages if p.page_id != page_id))
+
+    def renamed_page(self, page_id: str, name: str) -> 'ChartSet':
+        return self._with_page(self._page_or_raise(page_id).evolve(name=name))
+
+    def moved_page(self, page_id: str, step: int) -> 'ChartSet':
+        """The page `step` places later (negative: earlier), clamped to the ends."""
+        page = self._page_or_raise(page_id)
+        pages = [p for p in self.pages if p.page_id != page_id]
+        i = self.pages.index(page) + step
+        pages.insert(max(0, min(len(pages), i)), page)
+        return ChartSet(self.charts, tuple(pages))
+
+    def effective_pages(self) -> tuple:
+        """The pages to show: `pages`, or one page for each pane when there are none.
+
+        A set built in code with no pages shows every pane, each on its own tab.
+        """
+        if self.pages:
+            return self.pages
+        return tuple(PageSpec(f'p{i + 1}', c.name, DEFAULT_PRESET, (c.chart_id,))
+                     for i, c in enumerate(self.charts))
+
+    # -- storage -----------------------------------------------------------
 
     def to_dict(self) -> dict:
-        return {'version': LAYOUT_VERSION, 'charts': [c.to_dict() for c in self.charts]}
+        return {'version': LAYOUT_VERSION,
+                'charts': [c.to_dict() for c in self.charts],
+                'pages': [p.to_dict() for p in self.pages]}
 
     @classmethod
     def from_dict(cls, d) -> 'ChartSet':
-        """The valid charts of `d`. A bad entry is skipped and logged."""
+        """The valid panes and pages of `d`. A bad entry is skipped and logged.
+
+        A layout of version 1, or one with no `pages`, is migrated
+        (`migrated_layout()`).
+        """
         entries = d.get('charts') if isinstance(d, Mapping) else None
         if not isinstance(entries, list):
             log.warning('Chart layout: no list of charts; the layout is empty')
@@ -153,7 +338,71 @@ class ChartSet:
                 continue
             ids.add(spec.chart_id)
             charts.append(spec)
-        return cls(tuple(charts))
+        raw_pages = d.get('pages')
+        if d.get('version', 1) < 2 or not isinstance(raw_pages, list):
+            return migrated_layout(cls(tuple(charts)))
+        return cls(tuple(charts), _pages_from_list(raw_pages, ids))
+
+
+def _pages_from_list(raw_pages: list, chart_ids: set[str]) -> tuple:
+    """The valid pages of a stored list, with a warning for each repair."""
+    pages: list[PageSpec] = []
+    page_ids: set[str] = set()
+    placed: set[str] = set()
+    for i, entry in enumerate(raw_pages):
+        if not isinstance(entry, Mapping):
+            log.warning('Chart layout: page %d skipped: not a mapping', i)
+            continue
+        pid, preset = entry.get('page_id'), entry.get('preset')
+        frames = entry.get('frames', [])
+        if not isinstance(pid, str) or not pid or pid in page_ids:
+            log.warning('Chart layout: page %d skipped: no page_id, or one in use', i)
+            continue
+        if preset not in PRESETS:
+            log.warning('Chart layout: page %r skipped: unknown preset %r; '
+                        'its panes are not on a page', pid, preset)
+            continue
+        if not isinstance(frames, list):
+            frames = []
+        n = preset_frames(preset)
+        if len(frames) > n:
+            log.warning('Chart layout: page %r has %d frames, preset %r has %d; '
+                        'the panes of the others are not on a page', pid, len(frames), preset, n)
+        clean = []
+        for cid in frames[:n]:
+            if cid is not None and (cid not in chart_ids or cid in placed):
+                log.warning('Chart layout: page %r: frame entry %r is not a pane, or one '
+                            'already placed; the frame is empty', pid, cid)
+                cid = None
+            if cid is not None:
+                placed.add(cid)
+            clean.append(cid)
+        page_ids.add(pid)
+        pages.append(PageSpec(pid, str(entry.get('name') or pid), preset, tuple(clean)))
+    return tuple(pages)
+
+
+def migrated_layout(cs: ChartSet) -> ChartSet:
+    """Pages for a layout that has none (version 1).
+
+    Each spectrum gets a summary pane with its channels and averaging (the
+    spectrum had the cards before), and a page "main + side 3:1" with both.
+    Every other pane gets a page of its own. Pages follow the pane order.
+    """
+    charts = list(cs.charts)
+    pages: list[PageSpec] = []
+    for spec in cs.charts:
+        pid = f'p{len(pages) + 1}'
+        if spec.chart_type == 'spectrum':
+            summary = ChartSpec(_new_id('c', (c.chart_id for c in charts)), 'summary',
+                                f'{spec.name} summary', spec.channels, '', '',
+                                averaging=spec.averaging, n_averages=spec.n_averages)
+            charts.append(summary)
+            pages.append(PageSpec(pid, spec.name, 'main + side 3:1',
+                                  (spec.chart_id, summary.chart_id)))
+        else:
+            pages.append(PageSpec(pid, spec.name, DEFAULT_PRESET, (spec.chart_id,)))
+    return ChartSet(tuple(charts), tuple(pages))
 
 
 # ---------------------------------------------------------------------------
@@ -202,11 +451,18 @@ def modes_for(chart_type: str) -> tuple:
     return tuple(AMPLITUDE_MODES) if chart_type in MODE_CHART_TYPES else ('',)
 
 
+def has_unit(chart_type: str) -> bool:
+    """False for a pane with no unit (a summary): each channel uses its record unit."""
+    return chart_type not in UNITLESS_CHART_TYPES
+
+
 def channel_selectable(spec: ChartSpec, ch: int, roles: Mapping[int, str],
                        sensor_eus: Mapping[int, str | None]) -> tuple[bool, str]:
     """Can `ch` be checked on `spec`? (ok, reason)."""
     if roles.get(ch) == 'tachometer':
         return False, 'a tachometer channel; use it as the shaft speed of a trend'
+    if not has_unit(spec.chart_type):
+        return True, ''
     eu = sensor_eus.get(ch)
     if not unit_reachable(eu, spec.unit, spec.chart_type):
         return False, unreachable_reason(eu, spec.unit, spec.chart_type)
@@ -253,20 +509,28 @@ def record_view(sensor_eu: str | None, target_unit: str, amplitude_mode: str) ->
     return unit, amplitude_mode or '0-P'
 
 
+DEFAULT_PAGE_PRESET = '3 stacked 1:2:1'
+DEFAULT_PAGE_NAME = 'Main'
+
+
 def default_layout(vibration_channels: Iterable[int],
                    record_unit_of: Callable[[int], tuple[str, str]]) -> ChartSet:
-    """One time waveform and one spectrum, with all vibration channels.
+    """One page, 3 stacked 1:2:1: time waveform, spectrum, summary.
 
-    Unit and mode: the record unit and mode of the first vibration channel
-    (`record_unit_of(ch)` gives them); 'mV' with no channel.
+    All vibration channels on each. Unit and mode of the two charts: the
+    record unit and mode of the first vibration channel (`record_unit_of(ch)`
+    gives them); 'mV' with no channel. The summary has no unit.
     """
     channels = tuple(vibration_channels)
     unit, mode = record_unit_of(channels[0]) if channels else ('mV', '0-P')
-    return ChartSet((
+    charts = (
         ChartSpec('c1', 'waveform', CHART_TYPE_LABELS['waveform'], channels, unit, ''),
         ChartSpec('c2', 'spectrum', CHART_TYPE_LABELS['spectrum'], channels, unit,
                   mode or '0-P'),
-    ))
+        ChartSpec('c3', 'summary', CHART_TYPE_LABELS['summary'], channels, '', ''),
+    )
+    page = PageSpec('p1', DEFAULT_PAGE_NAME, DEFAULT_PAGE_PRESET, ('c1', 'c2', 'c3'))
+    return ChartSet(charts, (page,))
 
 
 def legacy_layout(base: ChartSet, *, envelope_enabled: bool, envelope_unit: str,
@@ -274,19 +538,22 @@ def legacy_layout(base: ChartSet, *, envelope_enabled: bool, envelope_unit: str,
     """`base` with the settings that came before the Charts tab.
 
     "Envelope analysis" on adds an envelope chart with the channels of the
-    first spectrum, in `envelope_unit` (the sensor EU) 0-P. "Average
-    spectrum" on sets the averaging of every spectrum chart to `n_averages`.
+    first spectrum, in `envelope_unit` (the sensor EU) 0-P, on a page of its
+    own. "Average spectrum" on sets the averaging of every spectrum chart and
+    every summary to `n_averages`.
     """
     cs = base
     if averaging_enabled:
         cs = ChartSet(tuple(c.evolve(averaging=True, n_averages=n_averages)
-                            if c.chart_type == 'spectrum' else c for c in cs.charts))
+                            if c.chart_type in ('spectrum', 'summary') else c
+                            for c in cs.charts), cs.pages)
     if envelope_enabled and not any(c.chart_type == 'envelope' for c in cs.charts):
         spectrum = next((c for c in cs.charts if c.chart_type == 'spectrum'), None)
         channels = spectrum.channels if spectrum is not None else ()
-        cs = cs.with_chart(ChartSpec(cs.new_chart_id(), 'envelope',
-                                     CHART_TYPE_LABELS['envelope'], channels,
-                                     envelope_unit, '0-P'))
+        name = CHART_TYPE_LABELS['envelope']
+        spec = ChartSpec(cs.new_chart_id(), 'envelope', name, channels, envelope_unit, '0-P')
+        cs = cs.with_new_page(name)
+        cs = cs.with_new_chart(spec, cs.pages[-1].page_id)
     return cs
 
 
@@ -349,6 +616,8 @@ def unit_choices(spec: ChartSpec, roles: Mapping[int, str],
     checked, those of every present vibration channel. The current unit
     and mode stay in the list, so the combo never changes them by itself.
     """
+    if not has_unit(spec.chart_type):
+        return []
     checked = [ch for ch in spec.channels if ch in roles and roles[ch] != 'tachometer']
     eus = [sensor_eus.get(ch) for ch in (checked or vibration_channels_of(roles))]
     if not eus:
@@ -414,11 +683,14 @@ def new_chart(chart_set: ChartSet, chart_type: str, roles: Mapping[int, str],
     if chart_type == 'envelope':
         eu = sensor_eus.get(vib[0]) if vib else None
         unit, mode = (eu or 'mV'), '0-P'
+    elif not has_unit(chart_type):
+        unit, mode = '', ''
     else:
         unit, mode = record_unit_of(vib[0]) if vib else ('mV', '0-P')
         mode = (mode or '0-P') if chart_type in MODE_CHART_TYPES else ''
     channels = tuple(ch for ch in vib
-                     if unit_reachable(sensor_eus.get(ch), unit, chart_type))
+                     if not has_unit(chart_type)
+                     or unit_reachable(sensor_eus.get(ch), unit, chart_type))
     if chart_type == 'xy':
         channels = channels[:2]
     tachs = sorted(ch for ch, role in roles.items() if role == 'tachometer')

@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 from rev80 import charts
-from rev80.charts import ChartSet, ChartSpec
+from rev80.charts import ChartSet, ChartSpec, PageSpec
 
 
 def _spec(**over):
@@ -45,7 +45,7 @@ def test_round_trip_of_every_chart_type():
 
 def test_a_bad_entry_is_skipped_and_logged(caplog):
     good = _spec().to_dict()
-    d = {'version': 1, 'charts': [
+    d = {'version': 2, 'pages': [], 'charts': [
         good,
         {**good, 'chart_id': 'c2', 'chart_type': 'polar'},     # unknown type
         {**good, 'chart_id': 'c3', 'channels': 'all'},         # not a list
@@ -170,20 +170,26 @@ def test_a_trend_tach_channel_must_be_a_tachometer():
 
 # --- Default layout ----------------------------------------------------------
 
-def test_default_layout_is_a_waveform_and_a_spectrum_of_all_vibration_channels():
+def test_default_layout_is_one_page_of_waveform_spectrum_and_summary():
     cs = charts.default_layout([0, 1, 3], lambda ch: ('in/s', 'P-P'))
-    assert [c.chart_type for c in cs.charts] == ['waveform', 'spectrum']
+    assert [c.chart_type for c in cs.charts] == ['waveform', 'spectrum', 'summary']
     assert all(c.channels == (0, 1, 3) for c in cs.charts)
-    wf, sp = cs.charts
+    wf, sp, su = cs.charts
     assert (wf.unit, wf.amplitude_mode) == ('in/s', '')
     assert (sp.unit, sp.amplitude_mode) == ('in/s', 'P-P')
-    assert wf.chart_id != sp.chart_id
+    assert (su.unit, su.amplitude_mode) == ('', '')
+    assert len({wf.chart_id, sp.chart_id, su.chart_id}) == 3
     assert not sp.averaging
+    (page,) = cs.pages
+    assert page.preset == '3 stacked 1:2:1'
+    assert page.frames == (wf.chart_id, sp.chart_id, su.chart_id)
+    assert cs.unplaced() == ()
 
 
 def test_default_layout_with_no_channel():
     cs = charts.default_layout([], lambda ch: ('in/s', '0-P'))
-    assert [(c.chart_type, c.unit) for c in cs.charts] == [('waveform', 'mV'), ('spectrum', 'mV')]
+    assert [(c.chart_type, c.unit) for c in cs.charts] == [
+        ('waveform', 'mV'), ('spectrum', 'mV'), ('summary', '')]
 
 
 # --- charts.yaml -------------------------------------------------------------
@@ -239,12 +245,14 @@ def test_legacy_settings_add_an_envelope_chart_and_spectrum_averaging():
     base = charts.default_layout([0, 1], lambda ch: ('in/s', '0-P'))
     cs = charts.legacy_layout(base, envelope_enabled=True, envelope_unit='g',
                               averaging_enabled=True, n_averages=6)
-    assert [c.chart_type for c in cs.charts] == ['waveform', 'spectrum', 'envelope']
-    env = cs.charts[2]
+    assert [c.chart_type for c in cs.charts] == ['waveform', 'spectrum', 'summary', 'envelope']
+    env = cs.charts[3]
     assert (env.channels, env.unit, env.amplitude_mode) == ((0, 1), 'g', '0-P')
-    assert env.chart_id not in {'c1', 'c2'}
-    sp = cs.charts[1]
+    assert env.chart_id not in {'c1', 'c2', 'c3'}
+    sp, su = cs.charts[1], cs.charts[2]
     assert (sp.averaging, sp.n_averages) == (True, 6)
+    assert (su.averaging, su.n_averages) == (True, 6)
+    assert cs.location(env.chart_id) == (cs.pages[-1].page_id, 0)   # a page of its own
 
 
 def test_legacy_settings_off_change_nothing():
@@ -262,8 +270,8 @@ def test_collector_layout_is_the_default_until_one_is_set():
     dc = vc.DataCollector(config=cfg)
     assert dc.chart_set is None
     default = dc.chart_layout()
-    assert [c.channels for c in default.charts] == [(0,), (0,)]
-    assert [c.chart_type for c in default.charts] == ['waveform', 'spectrum']
+    assert [c.channels for c in default.charts] == [(0,), (0,), (0,)]
+    assert [c.chart_type for c in default.charts] == ['waveform', 'spectrum', 'summary']
     own = ChartSet((_spec(channels=(0,)),))
     dc.chart_set = own
     assert dc.chart_layout() is own
@@ -342,3 +350,205 @@ def test_a_new_trend_takes_the_first_tachometer_and_a_free_name():
     assert (spec.show_rpm, spec.tach_channel, spec.name) == (True, 2, 'Trend 2')
     no_tach = charts.new_chart(cs, 'trend', {0: 'vibration'}, _EUS, _record)
     assert (no_tach.show_rpm, no_tach.tach_channel) == (False, None)
+
+
+# ---------------------------------------------------------------------------
+# Pages: presets and frames
+# ---------------------------------------------------------------------------
+
+
+def _paged(preset='2x2', frames=('c1', 'c2', None, None), n_charts=3):
+    specs = tuple(_spec(chart_id=f'c{i + 1}', name=f'S{i + 1}') for i in range(n_charts))
+    return ChartSet(specs, (PageSpec('p1', 'Main', preset, frames),))
+
+
+def test_every_preset_has_frames_and_positive_ratios():
+    for name, rows in charts.PRESETS.items():
+        assert charts.preset_frames(name) >= 1
+        assert all(r > 0 and all(c > 0 for c in cols) for r, cols in rows), name
+
+
+def test_a_page_is_padded_or_cut_to_its_preset():
+    assert PageSpec('p1', 'x', '2x2', ('c1',)).frames == ('c1', None, None, None)
+    assert PageSpec('p1', 'x', '1', ('c1', 'c2')).frames == ('c1',)
+    with pytest.raises(ValueError):
+        PageSpec('p1', 'x', '5x5')
+
+
+def test_rule_1_placing_a_placed_pane_moves_it():
+    cs = _paged().place('p1', 3, 'c1')
+    assert cs.page('p1').frames == (None, 'c2', None, 'c1')
+    assert cs.location('c1') == ('p1', 3)
+
+
+def test_rule_1_moves_a_pane_between_pages():
+    cs = _paged().with_new_page('Two', '1')
+    cs = cs.place('p2', 0, 'c2')
+    assert cs.page('p1').frames == ('c1', None, None, None)
+    assert cs.page('p2').frames == ('c2',)
+
+
+def test_rule_1_the_pane_that_was_in_the_frame_goes_to_no_page():
+    cs = _paged().place('p1', 0, 'c3')
+    assert cs.page('p1').frames == ('c3', 'c2', None, None)
+    assert [c.chart_id for c in cs.unplaced()] == ['c1']
+
+
+def test_placing_an_unknown_pane_or_frame_raises():
+    with pytest.raises(KeyError):
+        _paged().place('p1', 0, 'c9')
+    with pytest.raises(IndexError):
+        _paged().place('p1', 4, 'c1')
+    with pytest.raises(KeyError):
+        _paged().place('p9', 0, 'c1')
+
+
+def test_rule_2_a_smaller_preset_keeps_the_panes_off_the_page():
+    cs = _paged(frames=('c1', 'c2', 'c3', None)).with_preset('p1', '2 stacked')
+    assert cs.page('p1').frames == ('c1', 'c2')
+    assert [c.chart_id for c in cs.unplaced()] == ['c3']
+    assert len(cs.charts) == 3
+
+
+def test_rule_2_a_removed_page_keeps_its_panes():
+    cs = _paged().with_new_page('Two', '1').place('p2', 0, 'c3')
+    cs = cs.without_page('p2')
+    assert [p.page_id for p in cs.pages] == ['p1']
+    assert [c.chart_id for c in cs.unplaced()] == ['c3']
+    assert len(cs.charts) == 3
+
+
+def test_the_last_page_cannot_be_removed():
+    with pytest.raises(ValueError):
+        _paged().without_page('p1')
+
+
+def test_rule_3_a_new_pane_goes_to_the_first_empty_frame():
+    cs = _paged()
+    cs = cs.with_new_chart(_spec(chart_id=cs.new_chart_id()), 'p1')
+    assert cs.page('p1').frames == ('c1', 'c2', 'c4', None)
+
+
+def test_rule_3_with_no_empty_frame_a_new_pane_is_on_no_page():
+    cs = _paged(preset='2 stacked', frames=('c1', 'c2'))
+    cs = cs.with_new_chart(_spec(chart_id='c4'), 'p1')
+    assert cs.location('c4') is None
+    assert [c.chart_id for c in cs.unplaced()] == ['c3', 'c4']
+
+
+def test_removing_a_pane_empties_its_frame():
+    cs = _paged().without('c1')
+    assert cs.page('p1').frames == (None, 'c2', None, None)
+
+
+def test_construction_keeps_a_pane_in_one_frame():
+    cs = _paged(frames=('c1', 'c1', 'c9', None))
+    assert cs.page('p1').frames == ('c1', None, None, None)
+
+
+def test_page_rename_and_reorder():
+    cs = _paged().with_new_page('Two').with_new_page('Three')
+    cs = cs.renamed_page('p2', 'Second')
+    assert cs.page('p2').name == 'Second'
+    assert [p.page_id for p in cs.moved_page('p3', -1).pages] == ['p1', 'p3', 'p2']
+    assert [p.page_id for p in cs.moved_page('p1', -5).pages] == ['p1', 'p2', 'p3']
+    assert [p.page_id for p in cs.moved_page('p1', 9).pages] == ['p2', 'p3', 'p1']
+
+
+def test_new_page_ids_are_unique():
+    cs = _paged().with_new_page('a').with_new_page('b').without_page('p2').with_new_page('c')
+    assert [p.page_id for p in cs.pages] == ['p1', 'p3', 'p4']
+
+
+def test_a_set_with_no_pages_shows_each_pane_on_its_own_page():
+    cs = ChartSet((_spec(chart_id='c1', name='A'), _spec(chart_id='c2', name='B')))
+    assert [(p.name, p.frames) for p in cs.effective_pages()] == [
+        ('A', ('c1',)), ('B', ('c2',))]
+
+
+def test_pages_round_trip_through_yaml():
+    cs = _paged().with_new_page('Two', '3 stacked 1:2:1').place('p2', 1, 'c3')
+    d = yaml.safe_load(yaml.safe_dump(cs.to_dict()))
+    assert d['version'] == charts.LAYOUT_VERSION == 2
+    assert ChartSet.from_dict(d) == cs
+
+
+# --- Summary pane ------------------------------------------------------------
+
+def test_a_summary_has_no_unit_and_no_mode():
+    s = ChartSpec.from_dict({'chart_id': 'c1', 'chart_type': 'summary', 'channels': [0],
+                             'unit': 'g', 'amplitude_mode': 'RMS'})
+    assert (s.unit, s.amplitude_mode) == ('', '')
+    assert not charts.has_unit('summary')
+
+
+def test_a_summary_takes_every_vibration_channel_whatever_its_unit():
+    roles = {0: 'vibration', 1: 'vibration', 2: 'tachometer'}
+    eus = {0: 'g', 1: None, 2: None}
+    s = charts.new_chart(ChartSet(()), 'summary', roles, eus, lambda ch: ('in/s', 'RMS'))
+    assert (s.channels, s.unit, s.amplitude_mode) == ((0, 1), '', '')
+    assert charts.channel_selectable(s, 1, roles, eus) == (True, '')
+    assert not charts.channel_selectable(s, 2, roles, eus)[0]
+    assert charts.problems(s, roles, eus) == []
+    assert charts.unit_choices(s, roles, eus) == []
+
+
+# --- Layouts with no pages ---------------------------------------------------
+
+def test_a_version_1_layout_gets_pages_and_a_summary_for_each_spectrum():
+    v1 = {'version': 1, 'charts': [
+        _spec(chart_id='c1', chart_type='waveform', name='Wave', amplitude_mode='').to_dict(),
+        _spec(chart_id='c2', name='Spec', averaging=True, n_averages=4).to_dict(),
+        _spec(chart_id='c3', chart_type='trend', name='Trend').to_dict(),
+    ]}
+    cs = ChartSet.from_dict(v1)
+    su = cs.charts[3]
+    assert (su.chart_id, su.chart_type, su.name) == ('c4', 'summary', 'Spec summary')
+    assert (su.channels, su.averaging, su.n_averages) == ((0, 1), True, 4)
+    assert [(p.name, p.preset, p.frames) for p in cs.pages] == [
+        ('Wave', '1', ('c1',)),
+        ('Spec', 'main + side 3:1', ('c2', 'c4')),
+        ('Trend', '1', ('c3',)),
+    ]
+    assert cs.unplaced() == ()
+
+
+def test_a_version_2_layout_with_no_pages_key_is_migrated():
+    d = {'version': 2, 'charts': [_spec().to_dict()]}
+    cs = ChartSet.from_dict(d)
+    assert [c.chart_type for c in cs.charts] == ['spectrum', 'summary']
+    assert len(cs.pages) == 1
+
+
+@pytest.mark.parametrize('page, expect', [
+    ({'page_id': 'p1', 'name': 'M', 'preset': '2x2', 'frames': ['c1', 'c9']}, ('c1', None, None, None)),
+    ({'page_id': 'p1', 'name': 'M', 'preset': '2x2', 'frames': ['c1', 'c1']}, ('c1', None, None, None)),
+    ({'page_id': 'p1', 'name': 'M', 'preset': '1', 'frames': ['c1', 'c2']}, ('c1',)),
+])
+def test_a_bad_frame_entry_is_repaired_with_a_warning(caplog, page, expect):
+    d = {'version': 2, 'charts': [_spec(chart_id='c1').to_dict(), _spec(chart_id='c2').to_dict()],
+         'pages': [page]}
+    with caplog.at_level(logging.WARNING, logger='rev80.charts'):
+        cs = ChartSet.from_dict(d)
+    assert cs.page('p1').frames == expect
+    assert any("page 'p1'" in r.getMessage() for r in caplog.records)
+
+
+def test_an_unknown_preset_skips_the_page_with_a_warning(caplog):
+    d = {'version': 2, 'charts': [_spec().to_dict()],
+         'pages': [{'page_id': 'p1', 'name': 'M', 'preset': '9x9', 'frames': ['c1']}]}
+    with caplog.at_level(logging.WARNING, logger='rev80.charts'):
+        cs = ChartSet.from_dict(d)
+    assert cs.pages == ()
+    assert [c.chart_id for c in cs.unplaced()] == ['c1']
+    assert any('unknown preset' in r.getMessage() for r in caplog.records)
+
+
+def test_a_page_placed_twice_across_pages_keeps_the_first(caplog):
+    d = {'version': 2, 'charts': [_spec().to_dict()], 'pages': [
+        {'page_id': 'p1', 'name': 'A', 'preset': '1', 'frames': ['c1']},
+        {'page_id': 'p2', 'name': 'B', 'preset': '1', 'frames': ['c1']}]}
+    with caplog.at_level(logging.WARNING, logger='rev80.charts'):
+        cs = ChartSet.from_dict(d)
+    assert [p.frames for p in cs.pages] == [('c1',), (None,)]
+    assert caplog.records

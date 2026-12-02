@@ -122,7 +122,7 @@ def test_the_layout_follows_the_stored_target_unit(tmp_path):
     dc = vc.DataCollector()
     dc.load_data(cv.convert(src))
     assert [(c.unit, c.amplitude_mode) for c in dc.chart_set.charts] == [
-        ('in/s', ''), ('in/s', 'RMS')]
+        ('in/s', ''), ('in/s', 'RMS'), ('', '')]
 
 
 def test_a_v3_measurement_is_refused_and_nothing_is_written(tmp_path):
