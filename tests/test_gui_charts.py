@@ -196,7 +196,7 @@ def test_the_selected_page_stays_selected_over_a_rebuild(view):
 
 def test_a_removed_selected_page_selects_the_first(view):
     cs = _layout()
-    pages = (charts.PageSpec('p1', 'A', '1', ('c1',)), charts.PageSpec('p2', 'B', '1', ('c2',)))
+    pages = (charts.PageSpec('p1', 'A', 'single plot', ('c1',)), charts.PageSpec('p2', 'B', 'single plot', ('c2',)))
     view.collector.chart_set = ChartSet(cs.charts, pages)
     view.rebuild()
     dpg.set_value(ui.MAIN_CHART_TAB_BAR, ui.page_tab('p2'))
@@ -698,5 +698,20 @@ def test_the_main_window_has_two_resizable_panes_at_1_to_4(monkeypatch, tmp_path
         for tag in (ui.FRAME_INFO_SECTION, ui.CH_WARNINGS_SECTION, ui.ch_result_section(0)):
             assert inside(dpg.get_alias_id(tag), controls), tag
         assert inside(dpg.get_alias_id(ui.MAIN_CHART_TAB_BAR), charts_pane)
+    finally:
+        dpg.destroy_context()
+
+
+def test_the_device_refresh_button_is_icon_wide(monkeypatch, tmp_path):
+    from rev80 import config as cfg_mod
+    from rev80 import icons
+    from rev80.gui import GUI
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'cfg'))
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    monkeypatch.setattr(cfg_mod.sys, 'platform', 'linux')
+    monkeypatch.setattr(icons, '_font_tag', None)
+    try:
+        GUI()._create_gui()
+        assert dpg.get_item_configuration(ui.DEVSETUP_REFRESH)['width'] == icons.ICON_BUTTON_W
     finally:
         dpg.destroy_context()

@@ -348,31 +348,33 @@ Settings with no widget are in the YAML files only. See
 The Charts tab sets which channels show on which pane, in which unit, and
 where each pane is. It has two sub-tabs.
 
-**Charts** has one row for each pane:
+**Charts** has one card for each pane. The card backgrounds alternate, so
+each card is distinct. The header has the type (Time waveform, Spectrum,
+Trend, Envelope, XY or Summary), the **Name** (the plot title, and the name
+in the frame lists) and the remove button. The last pane cannot be
+removed. Below the header are four panes:
 
-| Column | Content |
+| Pane | Content |
 |---|---|
-| **-** | Removes the pane. The last pane cannot be removed. |
-| Type | Time waveform, Spectrum, Trend, Envelope, XY or Summary. |
-| Name | The plot title, and the name in the frame lists. |
-| Channels | One checkbox for each vibration channel, in the channel colour. An XY chart has an **X** and a **Y** channel and **Swap**. |
-| Unit | The unit and amplitude mode of every series on the chart. A Summary shows "Record unit": each card uses its channel's record unit and mode. |
-| Options | Trend: **Shaft speed** on a second y axis, and the tachometer channel. Spectrum and Summary: **Average**, the number of frames, and the time that they cover. |
+| Channels | One checkbox for each vibration channel, in the channel colour, four to a line. An XY chart has an **X** and a **Y** channel and **Swap**. |
+| Unit | The unit of every series on the chart. A Summary shows "Record unit": each card uses its channel's record unit and mode. |
+| Mode | The amplitude mode (RMS, 0-P, P-P) of a Spectrum, a Trend or an Envelope chart. "-" for a type with no mode. |
+| Options | Stacked. Trend: **Shaft speed** on a second y axis, and the tachometer channel. Spectrum and Summary: **Average**, the number of frames, and the time that they cover. |
 
-To add a pane, select its type below the table and click **+**. The new
-pane goes to the first empty frame of the page selected on the Pages
-sub-tab; with no empty frame it is not on a page. The status line says
+To add a pane, click its type under **Add charts**, below the cards
+(**+ Spectrum**, **+ XY** and so on). The new pane goes to the first
+empty frame of the page selected on the Pages sub-tab; with no empty frame it is not on a page. The status line says
 where it went. A new chart has the record unit of the first vibration
 channel and every channel that can show that unit. An Envelope chart has
 the sensor unit, 0-P. A new Summary has every vibration channel.
 
 **Pages** edits the pages, in the order of the main-window tabs:
 
-- Left: the page list. **+** adds an empty page, **-** removes the
-  selected page, **Up** and **Down** move it. **Name** renames it. The last
+- Left: the page list. Below it, four small buttons: add an empty page,
+  remove the selected page, move it up, move it down. The last
   page cannot be removed.
-- Right: the **Preset** of the selected page and a copy of the page at the
-  same ratios. Each frame has a list: "(empty)" and every pane by name and
+- Right: the **Name** of the selected page, its **Layout preset**, and a
+  copy of the page at the same ratios. Each frame has a list: "(empty)" and every pane by name and
   type.
 - Below: "Not on a page", the panes that are in no frame. They are kept,
   with their settings, but not shown.
@@ -1388,7 +1390,9 @@ main window: a preset split into frames, with one pane or none in each
 frame. A pane is in one frame at most. A pane in no frame is kept, but not
 shown. Rev80 repairs a bad page entry and logs a warning: a frame that names
 no pane, or a pane already placed, becomes empty; a page with an unknown
-preset is skipped. A file of version 1, or one with no `pages`, gets one page
+preset is skipped. The preset names of earlier test builds are read with
+their new names: `1` as `single plot`, and `3 side by side` as
+`2 side by side` (its third pane is then not on a page). A file of version 1, or one with no `pages`, gets one page
 for each chart; a spectrum gets a summary pane beside it (preset
 `main + side 3:1`). Rev80 writes version 2 at the next save.
 
@@ -1414,12 +1418,11 @@ pages:
 
 | Preset | Frames |
 |---|---|
-| `1` | 1 |
+| `single plot` | 1 |
 | `2 side by side` | 2, equal widths |
 | `main + side 3:1` | 2, widths 3:1 |
 | `2 stacked` | 2, equal heights |
 | `3 stacked 1:2:1` | 3, heights 1:2:1 |
-| `3 side by side` | 3, equal widths |
 | `2 over 1` | 2 on top, 1 below |
 | `2x2` | 4 |
 

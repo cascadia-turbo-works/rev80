@@ -53,16 +53,19 @@ DEFAULT_N_AVERAGES = 8
 #: Page presets: name -> rows; a row is (row ratio, (column ratio, ...)).
 #: Frames are numbered in row-major order.
 PRESETS: dict[str, tuple] = {
-    '1':               ((1, (1,)),),
+    'single plot':     ((1, (1,)),),
     '2 side by side':  ((1, (1, 1)),),
     'main + side 3:1': ((1, (3, 1)),),
     '2 stacked':       ((1, (1,)), (1, (1,))),
     '3 stacked 1:2:1': ((1, (1,)), (2, (1,)), (1, (1,))),
-    '3 side by side':  ((1, (1, 1, 1)),),
     '2 over 1':        ((1, (1, 1)), (1, (1,))),
     '2x2':             ((1, (1, 1)), (1, (1, 1))),
 }
-DEFAULT_PRESET = '1'
+DEFAULT_PRESET = 'single plot'
+#: Preset names of earlier builds of layout version 2, and their names now.
+#: A removed preset gets the nearest one; a pane with no frame there is not
+#: on a page.
+RENAMED_PRESETS = {'1': 'single plot', '3 side by side': '2 side by side'}
 
 
 def preset_frames(preset: str) -> int:
@@ -354,6 +357,7 @@ def _pages_from_list(raw_pages: list, chart_ids: set[str]) -> tuple:
             log.warning('Chart layout: page %d skipped: not a mapping', i)
             continue
         pid, preset = entry.get('page_id'), entry.get('preset')
+        preset = RENAMED_PRESETS.get(preset, preset)
         frames = entry.get('frames', [])
         if not isinstance(pid, str) or not pid or pid in page_ids:
             log.warning('Chart layout: page %d skipped: no page_id, or one in use', i)
@@ -592,17 +596,6 @@ def save_chart_set(path: Path, chart_set: ChartSet) -> None:
 # Charts-tab edits (pure; the widgets are in gui_charts_tab.py)
 # ---------------------------------------------------------------------------
 
-def unit_label(unit: str, mode: str) -> str:
-    """The text of a unit combo item: 'in/s RMS', or 'g' for a chart with no mode."""
-    return f'{unit} {mode}' if mode else unit
-
-
-def parse_unit_label(label: str) -> tuple[str, str]:
-    """(unit, mode) of a `unit_label()` text."""
-    unit, _, mode = label.partition(' ')
-    return unit, mode
-
-
 def vibration_channels_of(roles: Mapping[int, str]) -> list[int]:
     """The present channels that can be a series, in channel order."""
     return sorted(ch for ch, role in roles.items() if role != 'tachometer')
@@ -610,11 +603,11 @@ def vibration_channels_of(roles: Mapping[int, str]) -> list[int]:
 
 def unit_choices(spec: ChartSpec, roles: Mapping[int, str],
                  sensor_eus: Mapping[int, str | None]) -> list[str]:
-    """The unit combo items of `spec`.
+    """The unit combo items of `spec`: units only, the mode is its own combo.
 
     The units that every checked, present channel can show; with none
     checked, those of every present vibration channel. The current unit
-    and mode stay in the list, so the combo never changes them by itself.
+    stays in the list, so the combo never changes it by itself.
     """
     if not has_unit(spec.chart_type):
         return []
@@ -625,11 +618,14 @@ def unit_choices(spec: ChartSpec, roles: Mapping[int, str],
     else:
         units = [u for u in UNITS
                  if all(unit_reachable(eu, u, spec.chart_type) for eu in eus)]
-    items = [unit_label(u, m) for u in units for m in modes_for(spec.chart_type)]
-    current = unit_label(spec.unit, spec.amplitude_mode)
-    if current not in items:
-        items.insert(0, current)
-    return items
+    if spec.unit not in units:
+        units.insert(0, spec.unit)
+    return units
+
+
+def mode_choices(spec: ChartSpec) -> list[str]:
+    """The amplitude-mode combo items of `spec`; empty for a type with no mode."""
+    return [m for m in modes_for(spec.chart_type) if m]
 
 
 def with_channel(spec: ChartSpec, ch: int, on: bool) -> ChartSpec:

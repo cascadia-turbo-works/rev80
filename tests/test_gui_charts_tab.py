@@ -83,8 +83,10 @@ def _row_ids(t):
 
 def test_one_row_for_each_chart(tab):
     assert _row_ids(tab) == ['c1', 'c2', 'c3']
-    assert dpg.get_value(ui.charts_row('c2', 'unit')) == 'g 0-P'
+    assert dpg.get_value(ui.charts_row('c2', 'unit')) == 'g'
+    assert dpg.get_value(ui.charts_row('c2', 'mode')) == '0-P'
     assert dpg.get_value(ui.charts_row('c1', 'unit')) == 'g'
+    assert not dpg.does_item_exist(ui.charts_row('c1', 'mode'))      # a waveform has no mode
 
 
 def test_a_tachometer_is_never_a_channel_checkbox(tab):
@@ -136,7 +138,8 @@ def test_xy_swap(tab):
 def test_channel_toggle_and_unit_change(tab):
     tab.set_channel('c2', 0, False)
     assert tab.working.chart('c2').channels == ()
-    tab.set_unit('c2', 'in/s RMS')
+    tab.set_unit('c2', 'in/s')
+    tab.set_mode('c2', 'RMS')
     spec = tab.working.chart('c2')
     assert (spec.unit, spec.amplitude_mode) == ('in/s', 'RMS')
 
@@ -312,14 +315,14 @@ def test_add_rename_reorder_and_remove_pages(tab):
 
 
 def test_the_last_page_cannot_be_removed(tab):
-    _paged_tab(tab, (charts.PageSpec('p1', 'Main', '1', ('c1',)),))
+    _paged_tab(tab, (charts.PageSpec('p1', 'Main', 'single plot', ('c1',)),))
     assert dpg.get_item_configuration(ui.PAGES_REMOVE)['enabled'] is False
     tab.remove_page()
     assert len(tab.working.pages) == 1
 
 
 def test_a_new_pane_goes_to_the_selected_page_and_the_status_says_where(tab):
-    _paged_tab(tab, (charts.PageSpec('p1', 'A', '1', ('c1',)),
+    _paged_tab(tab, (charts.PageSpec('p1', 'A', 'single plot', ('c1',)),
                      charts.PageSpec('p2', 'B', '2 stacked', ('c2', None))))
     tab.select_page('p2')
     tab.add_chart('summary')
@@ -329,7 +332,7 @@ def test_a_new_pane_goes_to_the_selected_page_and_the_status_says_where(tab):
 
 
 def test_a_new_pane_with_no_empty_frame_is_on_no_page(tab):
-    _paged_tab(tab, (charts.PageSpec('p1', 'A', '1', ('c1',)),))
+    _paged_tab(tab, (charts.PageSpec('p1', 'A', 'single plot', ('c1',)),))
     tab.add_chart('trend')
     assert dpg.get_value(ui.CHARTS_TAB_STATUS).endswith(': not on a page')
 
@@ -368,3 +371,81 @@ def test_the_page_copy_is_split_again_once_measured(tab, monkeypatch):
     tab.watch_sizes()
     heights = [dpg.get_item_configuration(r)['height'] for r, _ in tab._preview_rows]
     assert heights == gui_pages.split_heights(500, [1, 2, 1])
+
+
+# ---------------------------------------------------------------------------
+# Pane cards and the page controls
+# ---------------------------------------------------------------------------
+
+def test_eight_channels_reflow_into_lines_of_four(tab):
+    cfg = tab.collector.config
+    cfg.enabled_channels = list(range(8))
+    cfg.channel_roles = {}
+    tab.working = tab.working.replace_chart(tab.working.chart('c1').evolve(channels=(0,)))
+    tab.refresh()
+    lines = [dpg.get_item_parent(dpg.get_alias_id(ui.charts_row_ch('c1', ch))) for ch in range(8)]
+    assert len(set(lines[:4])) == 1 and len(set(lines[4:])) == 1
+    assert lines[0] != lines[4]
+
+
+def test_unit_and_mode_are_two_lists(tab):
+    units = dpg.get_item_configuration(ui.charts_row('c2', 'unit'))['items']
+    modes = dpg.get_item_configuration(ui.charts_row('c2', 'mode'))['items']
+    assert 'g' in units and not any(' ' in u for u in units)
+    assert modes == list(charts.AMPLITUDE_MODES)
+
+
+def test_a_mode_change_keeps_the_unit(tab):
+    tab.set_mode('c2', 'P-P')
+    assert (tab.working.chart('c2').unit, tab.working.chart('c2').amplitude_mode) == ('g', 'P-P')
+    assert tab.edited
+
+
+def test_the_pane_type_is_in_the_card_header(tab):
+    card = dpg.get_alias_id(ui.charts_row('c3', 'row'))
+    header = dpg.get_item_children(card, 1)[0]
+    texts = [dpg.get_value(i) for i in dpg.get_item_children(header, 1)
+             if dpg.get_item_type(i) == 'mvAppItemType::mvText']
+    assert texts == ['XY']
+
+
+def test_the_four_page_buttons_are_icon_wide_and_use_glyphs(tab):
+    from rev80 import icons
+    tags = (ui.PAGES_ADD, ui.PAGES_REMOVE, ui.PAGES_UP, ui.PAGES_DOWN)
+    assert [dpg.get_item_configuration(t)['width'] for t in tags] == [38] * 4   # 4 x 0.6 x 16 px
+    assert [dpg.get_item_label(t) for t in tags] == [
+        icons.IC['add'], icons.IC['remove'], icons.IC['arrow_up'], icons.IC['arrow_down']]
+
+
+def test_the_page_buttons_act(tab):
+    n = len(tab.working.pages)
+    cb = dpg.get_item_callback(ui.PAGES_ADD)
+    cb(ui.PAGES_ADD, None, dpg.get_item_user_data(ui.PAGES_ADD))
+    assert len(tab.working.pages) == n + 1
+
+
+def test_the_presets_offered(tab):
+    items = dpg.get_item_configuration(ui.PAGES_PRESET)['items']
+    assert items[0] == 'single plot'
+    assert '3 side by side' not in items and '1' not in items
+
+
+def test_the_pane_card_backgrounds_alternate(tab):
+    cards = [ui.charts_row(s.chart_id, 'row') for s in tab.working.charts]
+    themes = [dpg.get_item_alias(dpg.get_item_theme(c)) for c in cards]
+    assert len(cards) >= 3
+    assert themes[0] == themes[2] != themes[1]
+
+
+def test_one_add_button_for_each_chart_type(tab):
+    from rev80 import icons
+    for chart_type, label in charts.CHART_TYPE_LABELS.items():
+        assert dpg.get_item_label(ui.charts_add(chart_type)) == f"{icons.IC['add']} {label}"
+
+
+def test_an_add_button_adds_its_type(tab):
+    n = len(tab.working.charts)
+    tag = ui.charts_add('envelope')
+    dpg.get_item_callback(tag)(tag, None, dpg.get_item_user_data(tag))
+    assert len(tab.working.charts) == n + 1
+    assert tab.working.charts[-1].chart_type == 'envelope'

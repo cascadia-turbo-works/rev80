@@ -217,7 +217,7 @@ def test_a_bearing_signal_gives_the_record_crest_and_kurtosis():
     dc = _bearing_collector()
     v = _view(dc, (ChartSpec('s1', 'summary', 'Summary', channels=(0,), unit='',
                              amplitude_mode='', averaging=True, n_averages=4),),
-              ('s1',), preset='1')
+              ('s1',), preset='single plot')
     try:
         v.on_screen = lambda cid: True
         snap = dc.snapshot()

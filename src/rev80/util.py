@@ -358,8 +358,6 @@ class UI_Elements:
     # Charts tab -- edits the chart layout (gui_charts_tab.py).
     CONFIG_TAB_CHARTS    = 'CONFIG_TAB_CHARTS'
     CHARTS_TAB_TABLE_GROUP = 'CHARTS_TAB_TABLE_GROUP'
-    CHARTS_TAB_ADD_TYPE  = 'CHARTS_TAB_ADD_TYPE'
-    CHARTS_TAB_ADD       = 'CHARTS_TAB_ADD'
     CHARTS_TAB_USE_LIVE  = 'CHARTS_TAB_USE_LIVE'
     CHARTS_TAB_STATUS    = 'CHARTS_TAB_STATUS'
     CHARTS_TAB_SUBTABS   = 'CHARTS_TAB_SUBTABS'
@@ -368,6 +366,7 @@ class UI_Elements:
     # Pages sub-tab
     PAGES_LIST           = 'PAGES_LIST'          # the group of page selectables
     PAGES_ADD            = 'PAGES_ADD'
+    DEVSETUP_REFRESH     = 'DEVSETUP_REFRESH'
     PAGES_REMOVE         = 'PAGES_REMOVE'
     PAGES_UP             = 'PAGES_UP'
     PAGES_DOWN           = 'PAGES_DOWN'
@@ -387,8 +386,13 @@ class UI_Elements:
         return f'PAGES_FRAME_{i}'
 
     @staticmethod
+    def charts_add(chart_type: str) -> str:
+        """The "+ <type>" button of the Charts tab."""
+        return f'CHARTS_TAB_ADD_{chart_type}'
+
+    @staticmethod
     def charts_row(cid: str, part: str) -> str:
-        """A widget of a Charts-tab row: 'row', 'remove', 'name', 'unit', 'xy0',
+        """A widget of a Charts-tab row: 'row', 'remove', 'name', 'unit', 'mode', 'xy0',
         'xy1', 'swap', 'rpm', 'tach', 'avg', 'n' or 'window'."""
         return f'CHARTS_ROW_{cid}_{part.upper()}'
 

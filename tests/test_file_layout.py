@@ -235,4 +235,4 @@ def test_a_version_1_layout_in_a_file_gets_pages_and_a_summary(measurement):
     cs = dc.chart_set
     assert [c.chart_type for c in cs.charts] == ['spectrum', 'trend', 'summary']
     assert [(p.preset, p.frames) for p in cs.pages] == [
-        ('main + side 3:1', ('c1', 'c6')), ('1', ('c5',))]
+        ('main + side 3:1', ('c1', 'c6')), ('single plot', ('c5',))]

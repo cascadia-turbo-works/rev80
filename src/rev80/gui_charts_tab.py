@@ -33,7 +33,9 @@ import dearpygui.dearpygui as dpg
 import rev80
 from rev80 import charts as rev80_charts
 from rev80 import config as _cfg
+from rev80 import gui_cards
 from rev80 import gui_pages
+from rev80 import icons
 from rev80.util import UI_Elements as ui
 
 log = logging.getLogger(__name__)
@@ -42,6 +44,11 @@ _NAME_W = 140
 _UNIT_W = 110
 _XY_W = 110
 _N_W = 90
+_MODE_W = 80
+#: Channel checkboxes in one line of a pane card; more go to the next line.
+_CHANNELS_PER_LINE = 4
+#: Column weights of a pane card: channels, unit, mode, options.
+_CARD_COLUMN_WEIGHTS = (3.0, 1.0, 1.0, 1.6)
 _PAGE_LIST_W = 200
 _PRESET_W = 180
 #: Space under the page copy for the "Not on a page" line and the status.
@@ -101,41 +108,44 @@ class ChartsTab:
         dpg.add_separator()
         dpg.add_group(tag=ui.CHARTS_TAB_TABLE_GROUP)
         dpg.add_spacer(height=6)
+        dpg.add_text("Add charts")
         with dpg.group(horizontal=True):
-            dpg.add_combo(
-                [rev80_charts.CHART_TYPE_LABELS[t] for t in rev80_charts.CHART_TYPES],
-                default_value=rev80_charts.CHART_TYPE_LABELS['spectrum'],
-                tag=ui.CHARTS_TAB_ADD_TYPE, width=160)
-            dpg.add_button(label="+", tag=ui.CHARTS_TAB_ADD, width=30,
-                           callback=lambda: self.add_chart(self._add_type()))
-        self.host._tooltip(ui.CHARTS_TAB_ADD,
-                           "Add a pane. It goes to the first empty frame of the page "
-                           "selected in the Pages tab, else to \"Not on a page\".")
+            for chart_type in rev80_charts.CHART_TYPES:
+                dpg.add_button(
+                    label=f"{icons.IC['add']} {rev80_charts.CHART_TYPE_LABELS[chart_type]}",
+                    tag=ui.charts_add(chart_type),
+                    callback=lambda s, a, u: self.add_chart(u), user_data=chart_type)
 
     def _build_pages_subtab(self) -> None:
         with dpg.group(horizontal=True):
-            with dpg.group(width=_PAGE_LIST_W):
+            with dpg.group():
                 dpg.add_text("Pages, in tab order")
                 with dpg.child_window(width=_PAGE_LIST_W, height=-_PAGES_FOOTER_H - 60,
                                       border=True):
                     dpg.add_group(tag=ui.PAGES_LIST)
                 with dpg.group(horizontal=True):
-                    dpg.add_button(label="+", tag=ui.PAGES_ADD, width=30,
-                                   callback=lambda: self.add_page())
-                    dpg.add_button(label="-", tag=ui.PAGES_REMOVE, width=30,
-                                   callback=lambda: self.remove_page())
-                    dpg.add_button(label="Up", tag=ui.PAGES_UP,
-                                   callback=lambda: self.move_page(-1))
-                    dpg.add_button(label="Down", tag=ui.PAGES_DOWN,
-                                   callback=lambda: self.move_page(1))
-                dpg.add_input_text(label="Name", tag=ui.PAGES_NAME, width=_PAGE_LIST_W - 50,
-                                   callback=lambda s, a: self.rename_page(a))
+                    for tag, glyph, tip, cb in (
+                            (ui.PAGES_ADD, 'add', "Add", self.add_page),
+                            (ui.PAGES_REMOVE, 'remove', "Remove", self.remove_page),
+                            (ui.PAGES_UP, 'arrow_up', "Move up", lambda: self.move_page(-1)),
+                            (ui.PAGES_DOWN, 'arrow_down', "Move down",
+                             lambda: self.move_page(1))):
+                        dpg.add_button(label=icons.IC[glyph], tag=tag, width=icons.ICON_BUTTON_W,
+                                       callback=lambda s, a, u: u(), user_data=cb)
+                        self.host._tooltip(tag, tip)
             with dpg.group():
-                with dpg.group(horizontal=True):
-                    dpg.add_text("Preset")
-                    dpg.add_combo(list(rev80_charts.PRESETS), tag=ui.PAGES_PRESET,
-                                  width=_PRESET_W,
-                                  callback=lambda s, a: self.set_preset(a))
+                with dpg.table(header_row=False, policy=dpg.mvTable_SizingFixedFit):
+                    dpg.add_table_column()
+                    dpg.add_table_column()
+                    with dpg.table_row():
+                        dpg.add_text("Name")
+                        dpg.add_input_text(tag=ui.PAGES_NAME, width=_PRESET_W,
+                                           callback=lambda s, a: self.rename_page(a))
+                    with dpg.table_row():
+                        dpg.add_text("Layout preset")
+                        dpg.add_combo(list(rev80_charts.PRESETS), tag=ui.PAGES_PRESET,
+                                      width=_PRESET_W,
+                                      callback=lambda s, a: self.set_preset(a))
                 self.host._tooltip(ui.PAGES_PRESET,
                                    "How the page is split. A preset with fewer frames "
                                    "keeps the panes of the other frames: they go to "
@@ -175,13 +185,12 @@ class ChartsTab:
         self._refresh_pages()
         dpg.delete_item(ui.CHARTS_TAB_TABLE_GROUP, children_only=True)
         roles, eus = self._channel_context()
-        with dpg.table(parent=ui.CHARTS_TAB_TABLE_GROUP, header_row=True,
-                       borders_innerH=True, borders_outerH=True, resizable=False,
-                       policy=dpg.mvTable_SizingFixedFit):
-            for label in ('', 'Type', 'Name', 'Channels', 'Unit', 'Options'):
-                dpg.add_table_column(label=label)
-            for spec in self.working.charts:
-                self._build_row(spec, roles, eus)
+        dpg.push_container_stack(ui.CHARTS_TAB_TABLE_GROUP)
+        try:
+            for i, spec in enumerate(self.working.charts):
+                self._build_row(spec, roles, eus, i)
+        finally:
+            dpg.pop_container_stack()
         if not self.working.charts:
             dpg.add_text("No chart. Select a type and click +.",
                          parent=ui.CHARTS_TAB_TABLE_GROUP, color=_c('YELLOW'))
@@ -360,10 +369,13 @@ class ChartsTab:
         self._edit(rev80_charts.swapped_xy(self._spec(cid)))
         self.refresh()
 
-    def set_unit(self, cid: str, label: str) -> None:
-        unit, mode = rev80_charts.parse_unit_label(label)
-        self._edit(self._spec(cid).evolve(unit=unit, amplitude_mode=mode))
+    def set_unit(self, cid: str, unit: str) -> None:
+        self._edit(self._spec(cid).evolve(unit=unit))
         self.refresh()
+
+    def set_mode(self, cid: str, mode: str) -> None:
+        # No refresh: the mode changes no other widget of the card.
+        self._edit(self._spec(cid).evolve(amplitude_mode=mode))
 
     def set_show_rpm(self, cid: str, on: bool) -> None:
         spec = self._spec(cid)
@@ -465,66 +477,97 @@ class ChartsTab:
     # Rows
     # ------------------------------------------------------------------
 
-    def _build_row(self, spec, roles, eus) -> None:
+    def _build_row(self, spec, roles, eus, index: int = 0) -> None:
+        """One card for each pane: the type, the name and remove in the header;
+        below, panes for the channels, the unit, the mode and the options."""
         cid = spec.chart_id
-        with dpg.table_row(tag=ui.charts_row(cid, 'row')):
-            # The last chart stays: an empty layout is not a valid charts.yaml.
-            dpg.add_button(label="-", tag=ui.charts_row(cid, 'remove'), width=24,
-                           enabled=len(self.working.charts) > 1,
-                           callback=lambda: self.remove_chart(cid))
-            dpg.add_text(rev80_charts.CHART_TYPE_LABELS[spec.chart_type])
-            dpg.add_input_text(default_value=spec.name, width=_NAME_W,
-                               tag=ui.charts_row(cid, 'name'),
-                               callback=lambda s, a: self.set_name(cid, a))
-            with dpg.group():
-                if spec.chart_type == 'xy':
-                    self._build_xy_selectors(spec, roles)
-                else:
-                    self._build_channel_checks(spec, roles, eus)
-            if rev80_charts.has_unit(spec.chart_type):
-                dpg.add_combo(rev80_charts.unit_choices(spec, roles, eus),
-                              default_value=rev80_charts.unit_label(spec.unit,
-                                                                    spec.amplitude_mode),
-                              tag=ui.charts_row(cid, 'unit'), width=_UNIT_W,
-                              callback=lambda s, a: self.set_unit(cid, a))
-            else:
-                t = dpg.add_text("Record unit", tag=ui.charts_row(cid, 'unit'),
-                                 color=_c('MUTED'))
-                self.host._tooltip(t, "Each card shows its channel in the channel's record "
-                                      "unit and mode (Channels tab), so channels with "
-                                      "different units can share a summary.")
-            with dpg.group():
-                self._build_options(spec)
+        with dpg.child_window(border=True, width=-1, auto_resize_y=True,
+                              tag=ui.charts_row(cid, 'row')) as card:
+            dpg.bind_item_theme(card, gui_cards.card_theme(index))
+            with dpg.group(horizontal=True):
+                dpg.add_text(rev80_charts.CHART_TYPE_LABELS[spec.chart_type],
+                             color=_c('ON_SURFACE'))
+                dpg.add_input_text(default_value=spec.name, width=_NAME_W,
+                                   tag=ui.charts_row(cid, 'name'), hint="Name",
+                                   callback=lambda s, a: self.set_name(cid, a))
+                # The last pane stays: an empty layout is not a valid charts.yaml.
+                dpg.add_button(label=icons.IC['delete'], tag=ui.charts_row(cid, 'remove'),
+                               enabled=len(self.working.charts) > 1,
+                               callback=lambda: self.remove_chart(cid))
+            self.host._tooltip(ui.charts_row(cid, 'remove'), "Remove")
+            dpg.add_separator()
+            with dpg.table(header_row=True, policy=dpg.mvTable_SizingStretchProp,
+                           borders_innerV=True, pad_outerX=False):
+                for label, weight in zip(('Channels', 'Unit', 'Mode', 'Options'),
+                                         _CARD_COLUMN_WEIGHTS):
+                    dpg.add_table_column(label=label, init_width_or_weight=weight)
+                with dpg.table_row():
+                    with dpg.group():
+                        if spec.chart_type == 'xy':
+                            self._build_xy_selectors(spec, roles)
+                        else:
+                            self._build_channel_checks(spec, roles, eus)
+                    with dpg.group():
+                        self._build_unit(spec, roles, eus)
+                    with dpg.group():
+                        self._build_mode(spec)
+                    with dpg.group():
+                        self._build_options(spec)
+
+    def _build_unit(self, spec, roles, eus) -> None:
+        cid = spec.chart_id
+        if rev80_charts.has_unit(spec.chart_type):
+            dpg.add_combo(rev80_charts.unit_choices(spec, roles, eus),
+                          default_value=spec.unit, tag=ui.charts_row(cid, 'unit'),
+                          width=_UNIT_W, callback=lambda s, a: self.set_unit(cid, a))
+            return
+        t = dpg.add_text("Record unit", tag=ui.charts_row(cid, 'unit'), color=_c('MUTED'))
+        self.host._tooltip(t, "Each card shows its channel in the channel's record "
+                              "unit and mode (Channels tab), so channels with "
+                              "different units can share a summary.")
+
+    def _build_mode(self, spec) -> None:
+        cid = spec.chart_id
+        modes = rev80_charts.mode_choices(spec)
+        if not modes:
+            dpg.add_text("-", color=_c('MUTED'))
+            return
+        dpg.add_combo(modes, default_value=spec.amplitude_mode or modes[0],
+                      tag=ui.charts_row(cid, 'mode'), width=_MODE_W,
+                      callback=lambda s, a: self.set_mode(cid, a))
 
     def _build_channel_checks(self, spec, roles, eus) -> None:
-        cid = spec.chart_id
+        """One checkbox for each channel, `_CHANNELS_PER_LINE` to a line."""
         shown = rev80_charts.vibration_channels_of(roles)
         absent = [ch for ch in spec.channels if ch not in roles]
-        with dpg.group(horizontal=True):
-            for ch in sorted(set(shown) | set(absent)):
-                tag = ui.charts_row_ch(cid, ch)
-                checked = ch in spec.channels
-                name = self.collector.config.name_for(ch)
-                if ch not in roles:
-                    dpg.add_checkbox(label=f'{name} (not present)', tag=tag,
-                                     default_value=True,
-                                     callback=lambda s, a, u: self.set_channel(cid, u, a),
-                                     user_data=ch)
-                    self.host._tooltip(tag, "Not in the data now. The chart keeps it.")
-                    continue
-                ok, why = rev80_charts.channel_selectable(spec, ch, roles, eus)
-                # A checked channel stays enabled, so it can be unchecked.
-                dpg.add_checkbox(label=name, tag=tag, default_value=checked,
-                                 enabled=ok or checked,
-                                 callback=lambda s, a, u: self.set_channel(cid, u, a),
-                                 user_data=ch)
-                theme = self._check_theme(ch)
-                if theme is not None:
-                    dpg.bind_item_theme(tag, theme)
-                if not ok:
-                    self.host._tooltip(tag, why)
-        if not shown and not absent:
+        chans = sorted(set(shown) | set(absent))
+        for start in range(0, len(chans), _CHANNELS_PER_LINE):
+            with dpg.group(horizontal=True):
+                for ch in chans[start:start + _CHANNELS_PER_LINE]:
+                    self._build_channel_check(spec, ch, roles, eus)
+        if not chans:
             dpg.add_text("No vibration channel", color=_c('YELLOW'))
+
+    def _build_channel_check(self, spec, ch, roles, eus) -> None:
+        cid = spec.chart_id
+        tag = ui.charts_row_ch(cid, ch)
+        name = self.collector.config.name_for(ch)
+        if ch not in roles:
+            dpg.add_checkbox(label=f'{name} (not present)', tag=tag, default_value=True,
+                             callback=lambda s, a, u: self.set_channel(cid, u, a),
+                             user_data=ch)
+            self.host._tooltip(tag, "Not in the data now. The chart keeps it.")
+            return
+        ok, why = rev80_charts.channel_selectable(spec, ch, roles, eus)
+        checked = ch in spec.channels
+        # A checked channel stays enabled, so it can be unchecked.
+        dpg.add_checkbox(label=name, tag=tag, default_value=checked, enabled=ok or checked,
+                         callback=lambda s, a, u: self.set_channel(cid, u, a), user_data=ch)
+        theme = self._check_theme(ch)
+        if theme is not None:
+            dpg.bind_item_theme(tag, theme)
+        if not ok:
+            self.host._tooltip(tag, why)
 
     def _build_xy_selectors(self, spec, roles) -> None:
         cid = spec.chart_id
@@ -532,59 +575,58 @@ class ChartsTab:
         chans += [ch for ch in dict.fromkeys(spec.channels) if ch not in roles]
         by_ch = self._labels(chans, absent=[ch for ch in chans if ch not in roles])
         names = {n: ch for ch, n in by_ch.items()}
-        with dpg.group(horizontal=True):
-            for axis, label in ((0, 'X'), (1, 'Y')):
-                current = spec.channels[axis] if len(spec.channels) > axis else None
+        for axis, label in ((0, 'X'), (1, 'Y')):
+            current = spec.channels[axis] if len(spec.channels) > axis else None
+            with dpg.group(horizontal=True):
                 dpg.add_text(label)
                 dpg.add_combo(list(names), width=_XY_W,
                               default_value=by_ch.get(current, ''),
                               tag=ui.charts_row(cid, f'xy{axis}'),
                               callback=lambda s, a, u: self.set_xy(cid, u, names[a]),
                               user_data=axis)
-            dpg.add_button(label="Swap", tag=ui.charts_row(cid, 'swap'),
-                           callback=lambda: self.swap_xy(cid))
+        dpg.add_button(label="Swap", tag=ui.charts_row(cid, 'swap'),
+                       callback=lambda: self.swap_xy(cid))
 
     def _build_options(self, spec) -> None:
         cid = spec.chart_id
         if spec.chart_type == 'trend':
             tachs = self._tach_channels()
-            with dpg.group(horizontal=True):
-                dpg.add_checkbox(label="Shaft speed", default_value=spec.show_rpm,
-                                 tag=ui.charts_row(cid, 'rpm'), enabled=bool(tachs) or spec.show_rpm,
-                                 callback=lambda s, a: self.set_show_rpm(cid, a))
-                if spec.show_rpm:
-                    by_ch = self._labels(tachs)
-                    names = {n: ch for ch, n in by_ch.items()}
-                    current = by_ch.get(spec.tach_channel, '')
-                    dpg.add_combo(list(names), default_value=current, width=_XY_W,
-                                  tag=ui.charts_row(cid, 'tach'),
-                                  callback=lambda s, a: self.set_tach(cid, names[a]))
+            dpg.add_checkbox(label="Shaft speed", default_value=spec.show_rpm,
+                             tag=ui.charts_row(cid, 'rpm'), enabled=bool(tachs) or spec.show_rpm,
+                             callback=lambda s, a: self.set_show_rpm(cid, a))
+            if spec.show_rpm:
+                by_ch = self._labels(tachs)
+                names = {n: ch for ch, n in by_ch.items()}
+                current = by_ch.get(spec.tach_channel, '')
+                dpg.add_combo(list(names), default_value=current, width=_XY_W,
+                              tag=ui.charts_row(cid, 'tach'),
+                              callback=lambda s, a: self.set_tach(cid, names[a]))
             if not tachs:
                 self.host._tooltip(ui.charts_row(cid, 'rpm'),
                                    "No tachometer channel. Set one up on the Tachometer tab.")
         elif spec.chart_type in ('spectrum', 'summary'):
-            with dpg.group(horizontal=True):
-                dpg.add_checkbox(label="Average", default_value=spec.averaging,
-                                 tag=ui.charts_row(cid, 'avg'),
-                                 callback=lambda s, a: self.set_averaging(cid, a))
-                self.host._tooltip(
-                    ui.charts_row(cid, 'avg'),
-                    "Average the spectrum over N successive valid frames, in the power "
-                    "domain. A single frame has a scatter in each bin equal to its "
-                    "mean; N frames cut it by sqrt(N): 4 halves it, 16 quarters it. "
-                    "Averaging does not lower the noise floor, only its scatter.\n\n"
-                    "The machine must be steady over the window. A speed drift smears "
-                    "the lines. Overload and degraded frames are skipped, so the card "
-                    "shows the count used. N is limited to the frame cache.")
-                if spec.averaging:
-                    n = min(spec.n_averages, self._cache_depth())
-                    dpg.add_input_int(default_value=n, min_value=1, max_value=self._cache_depth(),
-                                      min_clamped=True, max_clamped=True, width=_N_W,
-                                      tag=ui.charts_row(cid, 'n'),
-                                      callback=lambda s, a: self.set_n_averages(cid, a))
-                    dpg.add_text(self._window_text(n), tag=ui.charts_row(cid, 'window'))
+            dpg.add_checkbox(label="Average", default_value=spec.averaging,
+                             tag=ui.charts_row(cid, 'avg'),
+                             callback=lambda s, a: self.set_averaging(cid, a))
+            self.host._tooltip(
+                ui.charts_row(cid, 'avg'),
+                "Average the spectrum over N successive valid frames, in the power "
+                "domain. A single frame has a scatter in each bin equal to its "
+                "mean; N frames cut it by sqrt(N): 4 halves it, 16 quarters it. "
+                "Averaging does not lower the noise floor, only its scatter.\n\n"
+                "The machine must be steady over the window. A speed drift smears "
+                "the lines. Overload and degraded frames are skipped, so the card "
+                "shows the count used. N is limited to the frame cache.")
+            if spec.averaging:
+                n = min(spec.n_averages, self._cache_depth())
+                dpg.add_input_int(label="frames", default_value=n, min_value=1,
+                                  max_value=self._cache_depth(), min_clamped=True,
+                                  max_clamped=True, width=_N_W, tag=ui.charts_row(cid, 'n'),
+                                  callback=lambda s, a: self.set_n_averages(cid, a))
+                dpg.add_text(self._window_text(n), tag=ui.charts_row(cid, 'window'),
+                             color=_c('MUTED'))
         else:
-            dpg.add_text("")
+            dpg.add_text("-", color=_c('MUTED'))
 
     # ------------------------------------------------------------------
     # Context
@@ -619,10 +661,6 @@ class ChartsTab:
     def _window_text(self, n: int) -> str:
         return f"{n * self.collector.config.acquisition_period:.1f} s"
 
-    def _add_type(self) -> str:
-        label = dpg.get_value(ui.CHARTS_TAB_ADD_TYPE)
-        by_label = {v: k for k, v in rev80_charts.CHART_TYPE_LABELS.items()}
-        return by_label.get(label, 'spectrum')
 
     def _check_theme(self, ch: int):
         colors = self.host._channel_colors

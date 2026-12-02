@@ -3368,7 +3368,10 @@ class GUI:
                             with dpg.group(horizontal=True):
                                 dpg.add_text("Detected Devices")
                                 dpg.add_spacer(width=_DLG_DEVICE_TAB_SPACER)
-                                dpg.add_button(label=icons.IC['refresh'], small=True, callback=self._start_device_discovery)
+                                dpg.add_button(label=icons.IC['refresh'], width=icons.ICON_BUTTON_W,
+                                               tag=ui.DEVSETUP_REFRESH,
+                                               callback=self._start_device_discovery)
+                                self._tooltip(ui.DEVSETUP_REFRESH, "Refresh")
                             with dpg.group(tag=ui.DEVSETUP_DEVICE_LIST_GROUP):
                                 pass
 

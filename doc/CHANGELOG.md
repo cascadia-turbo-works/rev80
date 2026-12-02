@@ -13,8 +13,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 #### Added
 - **Chart layout version 2: pages and a summary pane type** (`rev80.charts`).
-  A page is a preset (`1`, `2 side by side`, `main + side 3:1`,
-  `2 stacked`, `3 stacked 1:2:1`, `3 side by side`, `2 over 1`, `2x2`)
+  A page is a preset (`single plot`, `2 side by side`, `main + side 3:1`,
+  `2 stacked`, `3 stacked 1:2:1`, `2 over 1`, `2x2`)
   split into frames, with one pane or none in each frame. The edits keep
   three rules: a pane is in one frame at most (placing it again moves it);
   a smaller preset or a removed page never deletes a pane (it is then on
@@ -39,11 +39,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   to the first empty frame of the selected page.
 
 #### Changed
+- **Pane cards in the Charts tab.** Each pane is a card in place of a table
+  row: the type, the name and remove in the header; channels, unit, mode
+  and options in panes below. The channel checkboxes go four to a line, so
+  eight channels take two lines and not one wide row. Unit and amplitude
+  mode are two lists: the unit list had every unit-mode pair, 3 times the
+  items. The options stack vertically. The card backgrounds alternate
+  (`gui_cards.py`). **Add charts** has one button for each type
+  (**+ Spectrum**, **+ XY**, ...) in place of a type list and **+**.
 - **Channel cards in the Channels tab**, in the card style of
   `gui_cards.py`, with alternating backgrounds: a header with
   Enable, the swatch and the name; panes for name, input (coupling over
   range), sensor, unit and amplitude. The collapsing header with the
   settings summary is gone; all fields show at all times.
+- **Page controls.** The four page buttons are glyphs (add, remove, up,
+  down), 38 px wide (`icons.ICON_BUTTON_W`, four character cells; two clip
+  the glyph). Before, their parent group's width made them wide, and they
+  pushed the frame lists out of the dialog. The device refresh button on
+  the Device tab has the same width; before, it clipped its glyph.
+  **Name** is above **Layout preset**. Preset `1` is now `single plot`;
+  `3 side by side` is removed. A `charts.yaml` of an earlier build is read
+  with the new names.
 - **Two panes: controls and charts, 1:4, resizable.** The right column is
   gone. The Channel Warnings, the Frame card and the tachometer cards are
   in the left pane, below the Acquisition card, until the menu bar work

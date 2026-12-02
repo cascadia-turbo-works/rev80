@@ -9,6 +9,9 @@ from rev80._paths import resource_path
 log = rev80.get_logger("icons")
 
 FONT_SIZE = 16  # 12pt @ 96 DPI
+#: Width of a button with one glyph and no text: four character cells
+#: (CommitMono advances 0.6 em). Two cells clip the glyph.
+ICON_BUTTON_W = round(4 * 0.6 * FONT_SIZE)
 
 # Codicons — all in BMP PUA 0xE000-0xFFFF (safe with DPG ImWchar16).
 # Codepoints verified against CommitMonoNerdFont-Regular.otf via fontTools.
@@ -43,6 +46,9 @@ IC: dict[str, str] = {
     # config dialog
     'refresh':             '\uea77',  # cod-sync
     'add':                 '\uea60',  # cod-add
+    'remove':              '\ueb3b',  # cod-remove
+    'arrow_up':            '\ueaa1',  # cod-arrow_up
+    'arrow_down':          '\uea9a',  # cod-arrow_down
     'delete':              '\uea81',  # cod-trash (reuse)
     'close':               '\uea76',  # cod-close
     # warnings (e.g. Monitor Mode storage estimate over 10 GB/year). Plain
