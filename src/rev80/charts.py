@@ -27,7 +27,7 @@ from typing import Callable, Iterable, Mapping
 
 import yaml
 
-from rev80.util import EU_OPTIONS, integration_steps
+from rev80.util import integration_steps
 
 log = logging.getLogger(__name__)
 
@@ -49,8 +49,6 @@ MODE_CHART_TYPES = frozenset({'spectrum', 'trend', 'envelope'})
 #: Chart types whose channels share an axis, and so the unit limit. An
 #: orbit has one channel on each axis.
 SHARED_AXIS_CHART_TYPES = frozenset({'waveform', 'trend', 'spectrum', 'envelope'})
-#: Every unit a channel can have, in the order of the unit combos.
-UNITS = tuple(EU_OPTIONS)
 #: The most integration or differentiation steps from the sensor EU.
 MAX_INTEGRATION_STEPS = 2
 #: The most units (unit and mode) on one chart: one for each y axis or subplot.
@@ -59,7 +57,7 @@ MAX_CHART_UNITS = 2
 #: x axis) or 'second axis' (a second y axis on the one plot).
 UNIT_AXES = ('subplots', 'second axis')
 UNIT_AXES_LABELS = {'subplots': 'Subplots', 'second axis': 'Second y axis'}
-DEFAULT_UNIT_AXES = 'subplots'
+DEFAULT_UNIT_AXES = 'second axis'
 LAYOUT_VERSION = 2
 DEFAULT_N_AVERAGES = 8
 
@@ -515,8 +513,9 @@ def unit_groups(spec: ChartSpec, roles: Mapping[int, str],
     One group for each (unit, mode), at most `MAX_CHART_UNITS`, in the order
     of the checked channels. The second dict holds the checked, present
     vibration channels that get no data: a channel that cannot reach its
-    unit, or one of a further unit (a channel's unit can change after it is
-    checked). An absent or tachometer channel is in neither. A summary or
+    unit, one of a further unit (a channel's unit can change after it is
+    checked), or one with no record view. An absent or tachometer channel
+    is in neither. A summary or
     an orbit has no shared axis: one group for each channel and no limit.
     """
     groups: dict[tuple, list[int]] = {}
@@ -527,6 +526,7 @@ def unit_groups(spec: ChartSpec, roles: Mapping[int, str],
     for ch in chans:
         view = views.get(ch)
         if view is None:
+            excluded[ch] = 'no record view'
             continue
         why = _reach_reason(spec, ch, view, sensor_eus)
         if why:
@@ -574,9 +574,11 @@ def channel_selectable(spec: ChartSpec, ch: int, roles: Mapping[int, str],
 def problems(spec: ChartSpec, roles: Mapping[int, str],
              sensor_eus: Mapping[int, str | None],
              record_views: Mapping[int, tuple[str, str]]) -> list[str]:
-    """What the chart cannot show, one line each, for its tab. Empty when all is well.
+    """What the chart cannot show, and warnings, one line each, for its
+    note. Empty when all is well.
 
-    A channel that is absent now stays on the chart: the line says so.
+    A channel that is absent now stays on the chart: the line says so. An
+    orbit in two units is drawn, with a warning: its shape is not to scale.
     """
     out: list[str] = []
     if not spec.channels:
@@ -584,7 +586,11 @@ def problems(spec: ChartSpec, roles: Mapping[int, str],
     if spec.chart_type == 'orbit' and (len(spec.channels) != 2
                                    or spec.channels[0] == spec.channels[1]):
         out.append('Orbit needs two different channels')
-    _, excluded = unit_groups(spec, roles, sensor_eus, record_views)
+    groups, excluded = unit_groups(spec, roles, sensor_eus, record_views)
+    orbit_units = list(dict.fromkeys(v[0] for v, _ in groups))
+    if spec.chart_type == 'orbit' and len(orbit_units) > 1:
+        out.append(f'Orbit in two units ({" and ".join(orbit_units)}): '
+                   'the shape is not to scale')
     for ch in dict.fromkeys(spec.channels):
         if ch not in roles:
             out.append(f'ch{ch}: not present')
@@ -607,7 +613,7 @@ def record_view(sensor_eu: str | None, target_unit: str, amplitude_mode: str) ->
 
     The target unit, then the sensor EU; 'mV' with no sensor, because without
     a sensitivity no conversion is possible. The mode, then '0-P'. The one
-    rule for the collector, a file with no stored layout, and the converter.
+    rule for every series and card (`DataCollector.default_view_of()`).
     """
     unit = (target_unit or sensor_eu) if sensor_eu else 'mV'
     return unit, amplitude_mode or '0-P'
@@ -622,12 +628,12 @@ def default_layout(vibration_channels: Iterable[int]) -> ChartSet:
 
     The owner's layout of 2026-12-02. All vibration channels on each; each
     series in its channel's record unit and mode; two units on a second y
-    axis. A chart with a third unit shows the reason in the legend of that
+    axis (`DEFAULT_UNIT_AXES`). A chart with a third unit shows the reason in the legend of that
     channel. No summary pane: add one in the Charts tab.
     """
     channels = tuple(vibration_channels)
     charts = tuple(
-        ChartSpec(cid, kind, CHART_TYPE_LABELS[kind], channels, unit_axes='second axis')
+        ChartSpec(cid, kind, CHART_TYPE_LABELS[kind], channels)
         for cid, kind in (('c1', 'waveform'), ('c2', 'spectrum'), ('c3', 'trend')))
     page = PageSpec('p1', DEFAULT_PAGE_NAME, DEFAULT_PAGE_PRESET, ('c1', 'c2', 'c3'))
     return ChartSet(charts, (page,))
@@ -638,8 +644,8 @@ def legacy_layout(base: ChartSet, *, envelope_enabled: bool,
     """`base` with the settings that came before the Charts tab.
 
     "Envelope analysis" on adds an envelope chart with the channels of the
-    first spectrum, on a page of its own. "Average spectrum" on sets the averaging of every spectrum chart and
-    every summary to `n_averages`.
+    first spectrum, on a page of its own. "Average spectrum" on sets the
+    averaging of every spectrum chart and every summary to `n_averages`.
     """
     cs = base
     if averaging_enabled:

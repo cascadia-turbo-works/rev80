@@ -281,6 +281,10 @@ def _parent_plot(series):
 
 def test_two_units_are_two_subplots_of_one_x_range(view, monkeypatch):
     """ch0 has a g sensor, ch1 none (mV): each gets its own subplot, with data."""
+    layout = view.collector.chart_set
+    view.collector.chart_set = layout.replace_chart(
+        layout.chart('c2').evolve(unit_axes='subplots'))
+    view.rebuild()
     monkeypatch.setattr(view, 'on_screen', lambda cid: True)
     snap = view.collector.snapshot()
     view.render(snap)
@@ -298,16 +302,26 @@ def test_two_units_are_two_subplots_of_one_x_range(view, monkeypatch):
     assert dpg.get_item_configuration(ui.chart_note('c2'))['show'] is False
 
 
-def test_two_units_on_a_second_y_axis_are_one_plot(view, monkeypatch):
-    layout = view.collector.chart_set
-    view.collector.chart_set = layout.replace_chart(
-        layout.chart('c2').evolve(unit_axes='second axis'))
-    view.rebuild()
+def test_two_units_on_a_second_y_axis_are_one_plot_by_default(view):
     assert not dpg.does_item_exist(ui.chart_plot('c2', 1))
     assert _parent_plot(ui.chart_series('c2', 0)) == _plot_id('c2')
     assert _parent_plot(ui.chart_series('c2', 1)) == _plot_id('c2')
     assert dpg.get_item_parent(ui.chart_series('c2', 1)) == dpg.get_alias_id(
         ui.chart_axis('c2', 'yb'))
+
+
+def test_a_unit_change_to_a_third_unit_builds_again_and_excludes_the_channel(view):
+    """g, g and mm: two units. ch1 to in/s: ch2 (mm) is then a third unit."""
+    dc = view.collector
+    dc.config.enabled_channels = [0, 1, 2]
+    dc.set_scope_sensor(1, ScopeSensor(name='acc', engineering_units='g', sensitivity=100.0))
+    dc.set_scope_sensor(2, ScopeSensor(name='prox', engineering_units='mm', sensitivity=8.0))
+    dc.chart_set = ChartSet((ChartSpec('c1', 'spectrum', 'S', channels=(0, 1, 2)),))
+    view.rebuild()
+    assert 'third unit' not in dpg.get_item_label(ui.chart_series('c1', 2))
+    _set_record(dc, 1, 'in/s', '0-P')
+    view.rebuild()
+    assert 'a third unit (mm 0-P)' in dpg.get_item_label(ui.chart_series('c1', 2))
 
 
 def test_a_channel_of_a_third_unit_has_an_empty_series_and_the_reason(view, monkeypatch):
@@ -636,7 +650,8 @@ def test_shaft_speed_has_no_unit_scaling(view):
 def test_a_trend_cursor_is_on_each_subplot(view, monkeypatch):
     """ch0 in g, ch1 in mV: two subplots, a browse cursor on each."""
     dc = view.collector
-    dc.chart_set = ChartSet((ChartSpec('c1', 'trend', 'T', channels=(0, 1)),))
+    dc.chart_set = ChartSet((ChartSpec('c1', 'trend', 'T', channels=(0, 1),
+                                       unit_axes='subplots'),))
     view.rebuild()
     monkeypatch.setattr(type(dc), 'is_streaming', property(lambda s: False))
     view.update_cursors(dc.snapshot())
@@ -645,6 +660,36 @@ def test_a_trend_cursor_is_on_each_subplot(view, monkeypatch):
             ui.chart_axis('c1', axis))
     view.set_burst_lines([0.5])
     assert dpg.does_item_exist(ui.chart_bursts('c1', 1))
+
+
+def test_subplots_to_a_second_axis_drops_the_second_plot_and_its_cursor(view, monkeypatch):
+    dc = view.collector
+    spec = ChartSpec('c1', 'trend', 'T', channels=(0, 1), unit_axes='subplots')
+    dc.chart_set = ChartSet((spec,))
+    view.rebuild()
+    monkeypatch.setattr(type(dc), 'is_streaming', property(lambda s: False))
+    view.update_cursors(dc.snapshot())
+    assert dpg.does_item_exist(ui.chart_cursor('c1', 1))
+    dc.chart_set = ChartSet((spec.evolve(unit_axes='second axis'),))
+    view.rebuild()
+    view.update_cursors(dc.snapshot())
+    assert not dpg.does_item_exist(ui.chart_plot('c1', 1))
+    assert not dpg.does_item_exist(ui.chart_cursor('c1', 1))
+
+
+def test_a_trend_in_two_units_with_shaft_speed_has_three_y_axes_each_scaled(view):
+    """Second axis: g and mV on y and yb, shaft speed on y2; each unit to its own peak."""
+    dc = view.collector
+    dc.config.enabled_channels = [0, 1, 2]
+    dc.config.channel_roles = {2: 'tachometer'}
+    dc.chart_set = ChartSet((ChartSpec('c1', 'trend', 'T', channels=(0, 1),
+                                       show_rpm=True, tach_channel=2),))
+    view.rebuild()
+    plot = _plot_id('c1')
+    for axis in ('y', 'yb', 'y2'):
+        assert dpg.get_item_parent(ui.chart_axis('c1', axis)) == plot
+    locked = view.autoscale(0.0, 100.0)
+    assert {ui.chart_axis('c1', 'y'), ui.chart_axis('c1', 'yb')} <= set(locked)
 
 
 def test_a_trend_without_shaft_speed_has_no_y2(view):

@@ -281,9 +281,10 @@ A chart shows at most two units. A unit includes the amplitude mode on a
 Spectrum, a Trend or an Envelope chart: `g 0-P` and `g RMS` are two units.
 **Two units** in the chart options sets how they show:
 
-- **Subplots** (the default): two plots of equal height, one above the
-  other, with one shared x axis. A zoom or a pan on x moves both.
-- **Second y axis**: one plot, the second unit on a y axis on the right.
+- **Second y axis** (the default): one plot, the second unit on a y axis
+  on the right.
+- **Subplots**: two plots of equal height, one above the other, with one
+  shared x axis. A zoom or a pan on x moves both.
 
 A Trend with **Shaft speed** has the shaft speed on one more y axis.
 
@@ -309,7 +310,8 @@ resize resets it. An empty frame says how to fill it.
   amplitude. See
   [Envelope analysis](#envelope-analysis).
 - **Orbit**: channel Y against channel X, from the same frame, each axis
-  in the unit of its channel. In one unit, the axis scales are equal.
+  in the unit of its channel. In one unit, the axis scales are equal. In
+  two units, the note above the plot says that the shape is not to scale.
 - **Summary**: one result card for each channel. A card shows its channel
   in the channel's record unit and mode, so channels with different units
   can be on one summary. Each card has the **Overall**, **Crest** and

@@ -24,14 +24,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   stays on the chart with an empty series and the reason in its legend
   and the chart note.
 - **Two units: subplots or a second y axis** (`ChartSpec.unit_axes`,
-  `subplots` by default). Subplots are two plots of equal height with a
+  `second axis` by default). Subplots are two plots of equal height with a
   linked x axis; the trend cursor and burst lines are on both. With a
   second y axis, a trend's shaft speed moves to a third y axis.
 - **Charts tab cards**: the Unit and Mode lists are gone. A Units pane
   lists the units of the checked channels; **Two units** is in Options. A
   new chart checks every vibration channel up to two units.
 - **Orbit**: each axis in its channel's unit; equal axis scales only when
-  both units are the same.
+  both units are the same. In two units, the chart note warns that the
+  shape is not to scale.
+- A checked, present channel with no record view gets an empty series and
+  the reason "no record view"; before, it was drawn on the first axis with
+  no reason. Not reachable today (both maps come from the enabled
+  channels).
 - `charts.yaml` and the stored `chart_layout_json` keep layout version 2.
   The keys `unit` and `amplitude_mode` of an earlier layout are ignored.
   `charts.default_layout()`, `legacy_layout()`,

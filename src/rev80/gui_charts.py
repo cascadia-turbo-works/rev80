@@ -258,11 +258,11 @@ class ChartsView:
             eus[ch] = sensor.engineering_units if sensor is not None else None
         return roles, eus
 
-    def _series_channels(self, spec, roles=None) -> list[int]:
+    def _series_channels(self, spec) -> list[int]:
         """The channels of `spec` that get a series: no tachometer, no repeats.
 
-        The role comes from the config, not from `roles`, which holds the
-        enabled channels only: a disabled tachometer is still a tachometer.
+        The role comes from the config, not from the enabled channels: a
+        disabled tachometer is still a tachometer.
         """
         role_for = self.collector.config.role_for
         return [ch for ch in dict.fromkeys(spec.channels) if role_for(ch) != 'tachometer']
@@ -340,7 +340,7 @@ class ChartsView:
         unit_of = {chs[0]: view[0] for view, chs in groups}
         units = [unit_of.get(ch, '') for ch in spec.channels[:2]]
         units += [''] * (2 - len(units))
-        x_label, y_label = (f'{self._orbit_name(spec, i)}' + (f', {u}' if u else '')
+        x_label, y_label = (self._orbit_name(spec, i) + (f', {u}' if u else '')
                             for i, u in enumerate(units))
         self._add_plot(spec, 0, spec.name, x_label, [y_label],
                        equal_aspects=bool(units[0]) and units[0] == units[1])
@@ -375,7 +375,7 @@ class ChartsView:
                     dpg.bind_item_theme(tag, themes[ch % len(themes)])
             return
         axis_of = self._axis_of(cid)
-        for ch in self._series_channels(spec, roles):
+        for ch in self._series_channels(spec):
             y_axis = ui.chart_axis(cid, axis_of.get(ch, 'y'))
             tag = ui.chart_series(cid, ch)
             dpg.add_line_series([], [], label=self._series_label(spec, ch, roles),
@@ -428,7 +428,7 @@ class ChartsView:
         """(unit, mode) of a summary card: the channel's record unit and mode."""
         return self.collector.default_view_of(ch)
 
-    def _card_title(self, spec, ch, roles, eus) -> str:
+    def _card_title(self, ch, roles, eus) -> str:
         """The channel name, or why it shows nothing: never mV under a unit label."""
         name = self.collector.config.name_for(ch)
         if ch not in roles:
@@ -444,7 +444,7 @@ class ChartsView:
         `watch_sizes()` measures the pane and calls `reflow_summary()`.
         """
         cid = spec.chart_id
-        channels = self._series_channels(spec, roles)
+        channels = self._series_channels(spec)
         self._summary_cols[cid] = n_cols
         if not channels:
             dpg.add_text('No channel selected.', color=_c('MUTED'))
@@ -471,7 +471,7 @@ class ChartsView:
         if spec is None or not dpg.does_item_exist(pane):
             return False
         roles, eus = self._channel_context()
-        channels = self._series_channels(spec, roles)
+        channels = self._series_channels(spec)
         n_cols = gui_pages.columns_for(width, CARD_W, len(channels))
         if n_cols == self._summary_cols.get(cid):
             return False
@@ -501,7 +501,7 @@ class ChartsView:
                     dpg.draw_rectangle(pmin=(2, 2), pmax=(12, 12),
                                        fill=colours[ch % len(colours)],
                                        color=(0, 0, 0, 0), rounding=2)
-                dpg.add_text(self._card_title(spec, ch, roles, eus), tag=ui.card(cid, ch, 'title'))
+                dpg.add_text(self._card_title(ch, roles, eus), tag=ui.card(cid, ch, 'title'))
             dpg.add_separator()
             dpg.add_input_text(label=f'Overall, {unit} {mode}{band}',
                                tag=ui.card(cid, ch, 'overall'), readonly=True,
@@ -587,7 +587,6 @@ class ChartsView:
         peaks, and a spectrum with the same settings then reuses their
         transform (`DataCollector.result_view()` memo).
         """
-        roles, _ = self._channel_context()
         forced = set()
         if force is not None:
             page = next((p for p in self._pages if p.page_id == force), None)
@@ -600,16 +599,16 @@ class ChartsView:
                 continue
             kind = spec.chart_type
             if kind == 'summary':
-                self._update_cards(spec, self._summary_views(spec, snapshot, roles))
+                self._update_cards(spec, self._summary_views(spec, snapshot))
             elif kind == 'spectrum':
-                self._draw_spectrum(spec, self._spectrum_views(spec, snapshot, roles))
+                self._draw_spectrum(spec, self._spectrum_views(spec, snapshot))
             elif kind == 'waveform':
-                self._draw_waveform(spec, snapshot, roles)
+                self._draw_waveform(spec, snapshot)
             elif kind == 'trend':
-                self._draw_trend(spec, roles)
+                self._draw_trend(spec)
             elif kind == 'envelope':
                 with _profile.timed(_profile.GUI_ENVELOPE):
-                    self._draw_envelope(spec, snapshot, roles)
+                    self._draw_envelope(spec, snapshot)
             elif kind == 'orbit':
                 self._draw_orbit(spec, snapshot)
         self.update_cursors(snapshot)
@@ -618,20 +617,20 @@ class ChartsView:
         """False for a channel of the build that gets no data (`unit_groups()`)."""
         return ch not in self._excluded.get(spec.chart_id, {})
 
-    def _spectrum_views(self, spec, snapshot, roles) -> dict:
+    def _spectrum_views(self, spec, snapshot) -> dict:
         """Each series in its channel's record unit and mode (None: the record view)."""
         n = self.n_averages_for(spec)
         return {ch: (self.collector.result_view(snapshot, ch, None, None,
                                                 n_averages=n, peaks=False)
                      if self._has_data(spec, ch) else None)
-                for ch in self._series_channels(spec, roles)}
+                for ch in self._series_channels(spec)}
 
-    def _summary_views(self, spec, snapshot, roles) -> dict:
+    def _summary_views(self, spec, snapshot) -> dict:
         """Each card in its channel's record unit and mode (None: the record view)."""
         n = self.n_averages_for(spec)
         return {ch: self.collector.result_view(snapshot, ch, None, None,
                                                n_averages=n, peaks=True)
-                for ch in self._series_channels(spec, roles)}
+                for ch in self._series_channels(spec)}
 
     @staticmethod
     def _set(tag, value) -> None:
@@ -744,9 +743,9 @@ class ChartsView:
             for i in range(first, max(n_old, n_new)):
                 dpg.configure_item(ui.card_peak_row(cid, ch, i), show=i < n_new)
 
-    def _draw_waveform(self, spec, snapshot, roles) -> None:
+    def _draw_waveform(self, spec, snapshot) -> None:
         cid = spec.chart_id
-        for ch in self._series_channels(spec, roles):
+        for ch in self._series_channels(spec):
             r = (self.collector.result_view(snapshot, ch, None, None, peaks=False)
                  if self._has_data(spec, ch) else None)
             if r is None:
@@ -759,15 +758,15 @@ class ChartsView:
                 self._time_x0_ms[cid] = float(t_ms[0])
             self._set(ui.chart_series(cid, ch), [t_ms.tolist(), r.time_data.tolist()])
 
-    def _trend_data(self, spec, roles) -> dict:
+    def _trend_data(self, spec) -> dict:
         """{ch: (times, values)}: each channel in its record view; ([], []) with no data."""
-        channels = [ch for ch in self._series_channels(spec, roles) if self._has_data(spec, ch)]
+        channels = [ch for ch in self._series_channels(spec) if self._has_data(spec, ch)]
         data = self.collector.get_trend_for_display(None, None, channels)
-        return {ch: data.get(ch, ([], [])) for ch in self._series_channels(spec, roles)}
+        return {ch: data.get(ch, ([], [])) for ch in self._series_channels(spec)}
 
-    def _draw_trend(self, spec, roles) -> None:
+    def _draw_trend(self, spec) -> None:
         cid = spec.chart_id
-        data = self._trend_data(spec, roles)
+        data = self._trend_data(spec)
         for ch in data:
             times, values = data.get(ch, ([], []))
             self._set(ui.chart_series(cid, ch), [list(times), list(values)])
@@ -841,8 +840,7 @@ class ChartsView:
         if spec is None:
             return
         snapshot = self.collector.snapshot()
-        roles, _ = self._channel_context()
-        ch = next((c for c in self._series_channels(spec, roles) if c in snapshot.frame), None)
+        ch = next((c for c in self._series_channels(spec) if c in snapshot.frame), None)
         if ch is None:
             return
         signal, samplerate, _eu = self.collector.eu_scaled_raw(ch, snapshot.frame[ch])
@@ -885,8 +883,8 @@ class ChartsView:
                       f'envelope to {freq[-1]:.0f} Hz')
         return freq, amp * envelope_scale(sensor_eu, unit, mode)
 
-    def _draw_envelope(self, spec, snapshot, roles) -> None:
-        for ch in self._series_channels(spec, roles):
+    def _draw_envelope(self, spec, snapshot) -> None:
+        for ch in self._series_channels(spec):
             out = self.envelope_series(spec, ch, snapshot.frame.get(ch))
             tag = ui.chart_series(spec.chart_id, ch)
             self._set(tag, [[], []] if out is None else [out[0].tolist(), out[1].tolist()])
@@ -975,7 +973,6 @@ class ChartsView:
         Each unit's y axis is scaled to its own series.
         """
         locked: list[str] = []
-        roles, _ = self._channel_context()
         for spec in self.layout.charts:
             cid = spec.chart_id
             axis = {a: ui.chart_axis(cid, a) for a in ('x', 'xb', 'y', 'yb', 'y2')}
@@ -992,7 +989,7 @@ class ChartsView:
                 for y in ys:
                     dpg.fit_axis_data(y)
             elif kind == 'trend':
-                locked += self._autoscale_trend(spec, roles, xs)
+                locked += self._autoscale_trend(spec, xs)
                 if dpg.does_item_exist(axis['y2']):
                     dpg.fit_axis_data(axis['y2'])
             else:
@@ -1000,9 +997,9 @@ class ChartsView:
                     dpg.fit_axis_data(a)
         return locked
 
-    def _autoscale_trend(self, spec, roles, xs: list) -> list[str]:
+    def _autoscale_trend(self, spec, xs: list) -> list[str]:
         """x over every series, padded; each unit's y axis from 0 to 1.1 x its peak."""
-        data = self._trend_data(spec, roles)
+        data = self._trend_data(spec)
         times = [t for ts, _ in data.values() for t in ts if math.isfinite(t)]
         locked = []
         for x in xs:

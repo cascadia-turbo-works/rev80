@@ -89,7 +89,7 @@ def test_one_row_for_each_chart_with_the_units_of_its_channels(tab):
     assert _row_ids(tab) == ['c1', 'c2', 'c3']
     assert _units_text('c2') == ['g 0-P']
     assert _units_text('c1') == ['g', 'mV']                     # a waveform has no mode
-    assert dpg.get_value(ui.charts_row('c1', 'axes')) == 'Subplots'
+    assert dpg.get_value(ui.charts_row('c1', 'axes')) == 'Second y axis'
     assert not dpg.does_item_exist(ui.charts_row('c3', 'axes'))  # an orbit: one per axis
 
 
@@ -148,8 +148,8 @@ def test_orbit_swap(tab):
 def test_channel_toggle_and_the_two_unit_choice(tab):
     tab.set_channel('c2', 0, False)
     assert tab.working.chart('c2').channels == ()
-    tab.set_unit_axes('c1', 'Second y axis')
-    assert tab.working.chart('c1').unit_axes == 'second axis'
+    tab.set_unit_axes('c1', 'Subplots')
+    assert tab.working.chart('c1').unit_axes == 'subplots'
     assert tab.edited
 
 

@@ -11,8 +11,8 @@ changes the source:
 The data does not change. The copy gets the new version number,
 `rev80_version` = "convert-0x <version>", and `chart_layout_json` = the
 default chart layout of `charts.default_layout()`: the layout Rev80 1.0
-gives a file with no stored layout. A version-3 measurement file stores frames in the recorded unit,
-not mV: save it again in Rev80 0.1.5 first.
+gives a file with no stored layout. A version-3 measurement file stores
+frames in the recorded unit, not mV: save it again in Rev80 0.1.5 first.
 
 Results go to the log (console and ~/Documents/Rev80/logs/), so a windowed
 Windows install also records them.

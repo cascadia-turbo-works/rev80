@@ -24,7 +24,7 @@ def _spec(**over):
 # --- Model -------------------------------------------------------------------
 
 def test_unit_axes_round_trip_and_an_unknown_value_gives_the_default(caplog):
-    s = _spec(unit_axes='second axis')
+    s = _spec(unit_axes='subplots')
     assert ChartSpec.from_dict(s.to_dict()) == s
     with pytest.raises(ValueError):
         _spec(unit_axes='sideways')
@@ -196,6 +196,26 @@ def test_a_summary_or_an_orbit_has_no_unit_limit(chart_type):
     assert charts.unit_groups(three, _MIX_ROLES, _MIX_EUS, _MIX_VIEWS)[1] == {}
 
 
+def test_an_orbit_in_two_units_is_drawn_with_a_warning():
+    orbit = _spec(chart_type='orbit', channels=(0, 1))
+    assert charts.problems(orbit, _MIX_ROLES, _MIX_EUS, _MIX_VIEWS) == [
+        'Orbit in two units (g and in/s): the shape is not to scale']
+    assert charts.problems(orbit.evolve(channels=(0, 3)), _MIX_ROLES, _MIX_EUS,
+                           _MIX_VIEWS) == []
+    roles = {**_MIX_ROLES, 1: 'tachometer'}
+    assert charts.problems(orbit.evolve(channels=(0, 5)), roles, _MIX_EUS, _MIX_VIEWS) == [
+        'ch5: not present']
+    assert charts.problems(orbit, roles, _MIX_EUS, _MIX_VIEWS) == [
+        'ch1: a tachometer channel; use it as the shaft speed of a trend']
+
+
+def test_a_present_channel_with_no_record_view_is_excluded_with_a_reason():
+    views = {ch: v for ch, v in _MIX_VIEWS.items() if ch != 1}
+    groups, excluded = charts.unit_groups(_spec(channels=(0, 1)), _MIX_ROLES, _MIX_EUS, views)
+    assert groups == [(('g', '0-P'), [0])]
+    assert excluded == {1: 'no record view'}
+
+
 # --- Problems shown on the chart tab -----------------------------------------
 
 def test_problems_of_a_chart():
@@ -232,6 +252,7 @@ def test_default_layout_is_one_page_of_waveform_spectrum_and_trend():
     assert all(c.channels == (0, 1, 3) for c in cs.charts)
     wf, sp, tr = cs.charts
     assert {c.unit_axes for c in cs.charts} == {'second axis'}
+    assert charts.DEFAULT_UNIT_AXES == 'second axis'
     assert len({wf.chart_id, sp.chart_id, tr.chart_id}) == 3
     assert not sp.averaging and not tr.show_rpm
     (page,) = cs.pages
