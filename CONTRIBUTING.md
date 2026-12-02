@@ -2063,16 +2063,16 @@ the table). The total with the loop at 8 channels is 10.2 ms (8 x 1.274 ms).
 `tests/test_peak_selection.py`,
 `test_running_median_bit_identical_to_the_loop`, is the equality test.
 
-**Charts: only the chart on screen draws.** With an envelope chart in the
+**Panes: only the panes on screen draw.** With an envelope chart in the
 layout but another tab selected, the chain (a `butter` design, a
 `sosfiltfilt`, a Hilbert transform) costs about 2.8 ms for each channel and
 frame, plus 1.4 ms to 1.9 ms when the band is automatic (`suggest_band`).
 **Measured on:** 2026-09-11; the machine is not recorded.
-`ChartsView.on_screen(chart_id)` applies the same rule to every chart type.
-It queries the plot, not the tab, because an unselected tab shows its header
-button and always reports visible. It fails open: on any error it returns
-True, because a blank plot with no reason is worse than CPU time. The cards
-of a spectrum chart update also when it is not on screen.
+`ChartsView.on_screen(chart_id)` applies the same rule to every pane type,
+the summary included. It queries the pane's frame, not the tab, because an
+unselected tab shows its header button and always reports visible. It fails
+open: on any error it returns True, because a blank plot with no reason is
+worse than CPU time.
 
 GUI time for each frame (`GUI._display_frame_inner`), 8 channels, each with
 a g sensor, `GenerateBearingVibration` plus noise, default acquisition
@@ -2094,10 +2094,43 @@ the dearpygui item updates, not the drawing.
 
 - A chart unit that is not the record unit costs one more view for each
   channel: about 4 ms at 8 channels.
-- A second spectrum chart costs its cards: about 3 ms at 8 channels.
+- A second spectrum chart cost its cards: about 3 ms at 8 channels. Since
+  the summary pane, a spectrum has no cards.
 - Before the pool pushed only changes, the six-chart case was 26.0 to
   26.3 ms: each table of 50 rows made about 100 `configure_item` calls for
   each frame.
+
+**Pages and the summary pane: no new cost.** The same method as above
+(`GUI._display_frame_inner`, 8 channels, each with a g sensor,
+`GenerateBearingVibration`, default acquisition settings, median of 40
+calls after 5, p90 in brackets), each case in its own process. The panes
+of the page on screen report visible. Old: commit `16af505`, the spectrum
+tab on screen and the cards of the spectrum updating. **Measured on:**
+i7-1260P, 2026-12-02, a dearpygui context with no viewport, simulated
+frames at 25600 Hz, two runs. The absolute times are higher than the
+table above, measured in October on the same machine; compare only rows
+of one day. Not measured on a 4824A.
+
+| Layout, 8 channels | Run 1 (ms) | Run 2 (ms) |
+|---|---|---|
+| Old: waveform, spectrum, trend; spectrum on screen, cards update | 31.7 (33.0) | 31.3 (32.4) |
+| Old: one spectrum, cards update | 31.3 (33.6) | 33.3 (34.4) |
+| New: the same three charts, one page each; spectrum on screen, no summary | 27.2 (31.5) | 28.4 (30.9) |
+| New: one spectrum on a page | 27.1 (28.7) | 28.6 (31.2) |
+| New: default page, waveform + spectrum + summary on screen | 33.8 (37.9) | 32.5 (33.1) |
+| New: `2x2`, waveform + spectrum + trend + summary on screen | 32.6 (33.5) | 32.8 (34.4) |
+| New: a summary of 8 channels alone | 31.6 (32.9) | 30.1 (33.2) |
+
+- The cards of 8 channels cost about 4 ms: a spectrum alone is 27 to 29 ms
+  against 31 to 33 ms with its cards.
+- The default page, with the spectrum and the summary both on screen, costs
+  the same as the old spectrum with cards: the summary computes the view
+  with peaks first, and the spectrum reuses it.
+- A summary off screen costs nothing. The old cards updated on every
+  frame.
+- `ChartsView.watch_sizes()` is not in these numbers: it runs once for each
+  render tick and reads one rectangle size for the page and one for each
+  summary on it.
 
 **Automatic demodulation band: cached for each chart and channel.**
 `suggest_band` runs a full rFFT of the raw block and an `np.convolve`. The

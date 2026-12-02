@@ -10,7 +10,7 @@ Branch: `feat/chart-pages`, from `feat/plot-setup` at `16af505`.
 | P3 | Pages in the main window: `gui_pages.py`, measured splits, resize watch | ✅ Done | with P2 | `test_gui_pages.py` (`split_heights`, `columns_for`, `SizeWatch`, `build_grid`, `fit_rows`), `test_gui_charts.py` (tabs from pages, empty frames, unplaced panes not built or drawn). Revert checks: last row fixed, unplaced panes drawn. Combined with P2: both rewrite the tab and card code of `gui_charts.py` |
 | P4 | Pages sub-tab in the Charts tab | ✅ Done | (this commit) | `test_gui_charts_tab.py` +13: frame combos, rule 1 status, replaced pane to no page, smaller preset, add/rename/move/remove pages, last page, new pane placement and status, summary row, Close saves pages with live data and not with a file, page copy split once measured. Revert checks fail a test each: no move status, new pane not placed, no preset status, no pages made for a code layout, summary unit combo, summary without averaging |
 | P5 | Layout version 2 in both file types; `rev80 convert-0x` | ✅ Done | (this commit) | No code change: both writers store `ChartSet.to_dict()` and the converter uses `default_layout()`. Tests: a measurement file and a session keep the pages; a version 1 layout in a file gets pages and a summary; the converted layout has the default page and a summary. Revert check (pages not stored) fails 7 tests. No stored test data file holds a layout: the tests write their files |
-| P6 | Measurements on a 4824A, docs, reviews | 🔲 TODO | | |
+| P6 | Measurements on a 4824A, docs, reviews | ✅ Done, one gap | (this commit) | Simulated timing, old against new, in CONTRIBUTING E19: no new cost. **Gap:** not measured on a 4824A (no scope on the development machine; the GUI does not run on the Pi). Docs: README, CONTRIBUTING, CLAUDE.md, CHANGELOG, PROGRESS R33 updated with each step. Reviews offered to the owner, not started |
 
 ## Decisions
 
@@ -23,4 +23,4 @@ Branch: `feat/chart-pages`, from `feat/plot-setup` at `16af505`.
 
 | Date | What | Method | Result |
 |---|---|---|---|
-| | | | |
+| 2026-12-02 | GUI time for each frame, 8 channels, old (`16af505`) and new layouts | `GUI._display_frame_inner`, dearpygui context without viewport, simulated, i7-1260P, median of 40, two runs (CONTRIBUTING E19) | Old spectrum with cards 31.3 to 33.3 ms; new default page 32.5 to 33.8 ms; 2x2 32.6 to 32.8 ms; spectrum alone 27.1 to 28.6 ms. Not measured on a 4824A: no scope on this machine, and the GUI cannot run on the Pi |
