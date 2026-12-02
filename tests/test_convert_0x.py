@@ -9,6 +9,8 @@ the source must not change.
 
 import hashlib
 
+import json
+
 import h5py
 import numpy as np
 import pytest
@@ -123,6 +125,16 @@ def test_the_layout_follows_the_stored_target_unit(tmp_path):
     dc.load_data(cv.convert(src))
     assert [(c.unit, c.amplitude_mode) for c in dc.chart_set.charts] == [
         ('in/s', ''), ('in/s', 'RMS'), ('', '')]
+
+
+def test_the_converted_layout_has_pages_and_a_summary(tmp_path):
+    dest = cv.convert(_measurement(tmp_path, 5))
+    with h5py.File(dest, 'r') as f:
+        stored = json.loads(f['metadata'].attrs['chart_layout_json'])
+    assert stored['version'] == charts.LAYOUT_VERSION == 2
+    assert stored['pages'] == [{'page_id': 'p1', 'name': 'Main',
+                                'preset': '3 stacked 1:2:1', 'frames': ['c1', 'c2', 'c3']}]
+    assert [c['chart_type'] for c in stored['charts']] == ['waveform', 'spectrum', 'summary']
 
 
 def test_a_v3_measurement_is_refused_and_nothing_is_written(tmp_path):

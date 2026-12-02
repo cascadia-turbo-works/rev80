@@ -192,3 +192,47 @@ def test_headless_takes_charts_yaml(monkeypatch, tmp_path):
     cfg_mod.ensure_config_dir()
     charts.save_chart_set(cfg_mod.charts_config_path(), _layout())
     assert _chart_set_for(dc) == _layout()
+
+
+# ---------------------------------------------------------------------------
+# Layout version 2: pages
+# ---------------------------------------------------------------------------
+
+def _paged():
+    cs = _layout().with_new_page('Main', '2 stacked')
+    return cs.place('p1', 0, 'c5').place('p1', 1, 'c1')
+
+
+def test_a_measurement_file_keeps_the_pages(tmp_path):
+    dc = _live()
+    dc.chart_set = _paged()
+    for i in range(2):
+        _feed(dc, i)
+        tick(dc)
+    path = tmp_path / 'p.h5'
+    dc.save_data(path)
+    assert json.loads(_meta(path)['chart_layout_json'])['version'] == 2
+    back = vc.DataCollector()
+    back.load_data(path)
+    assert back.chart_set == _paged()
+    assert back.chart_set.page('p1').frames == ('c5', 'c1')
+
+
+def test_a_session_keeps_the_pages():
+    dc = _live()
+    dc.chart_set = _paged()
+    s = session_from(collector=dc, session_id='x', interval_s=1.0, pre_buffer_s=1.0,
+                     burst_duration_s=1.0, max_burst_s=5.0)
+    assert ChartSet.from_dict(s.chart_layout) == _paged()
+
+
+def test_a_version_1_layout_in_a_file_gets_pages_and_a_summary(measurement):
+    v1 = {'version': 1, 'charts': [c.to_dict() for c in _layout().charts]}
+    with h5py.File(measurement, 'a') as f:
+        f['metadata'].attrs['chart_layout_json'] = json.dumps(v1)
+    dc = vc.DataCollector()
+    dc.load_data(measurement)
+    cs = dc.chart_set
+    assert [c.chart_type for c in cs.charts] == ['spectrum', 'trend', 'summary']
+    assert [(p.preset, p.frames) for p in cs.pages] == [
+        ('main + side 3:1', ('c1', 'c6')), ('1', ('c5',))]
