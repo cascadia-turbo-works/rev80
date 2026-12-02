@@ -112,10 +112,8 @@ def _three_tone_collector():
     cfg.enabled_channels = [0]
     dc = rev80.DataCollector(config=cfg)
     dc.init_trend_channels()
-    dc.chart_set = ChartSet((ChartSpec('c1', 'spectrum', 'Spectrum', channels=(0,),
-                                       unit='mV', amplitude_mode='0-P'),
-                             ChartSpec('s1', 'summary', 'Summary', channels=(0,),
-                                       unit='', amplitude_mode='')))
+    dc.chart_set = ChartSet((ChartSpec('c1', 'spectrum', 'Spectrum', channels=(0,)),
+                             ChartSpec('s1', 'summary', 'Summary', channels=(0,))))
     view = sim._RawRateView(cfg)
     data = sum(sim.GenerateTone(view, ampl=100.0, freq=f, phase=0.7) for f in TONES_HZ)
     dc.receive_data({

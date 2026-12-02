@@ -10,9 +10,8 @@ changes the source:
 
 The data does not change. The copy gets the new version number,
 `rev80_version` = "convert-0x <version>", and `chart_layout_json` = the
-default chart layout of `charts.default_layout()` with
-`charts.record_view()`: the layout Rev80 1.0 gives a file with no stored
-layout. A version-3 measurement file stores frames in the recorded unit,
+default chart layout of `charts.default_layout()`: the layout Rev80 1.0
+gives a file with no stored layout. A version-3 measurement file stores frames in the recorded unit,
 not mV: save it again in Rev80 0.1.5 first.
 
 Results go to the log (console and ~/Documents/Rev80/logs/), so a windowed
@@ -59,12 +58,11 @@ def default_layout_for(f: h5py.File, kind: str) -> charts.ChartSet:
     """The Rev80 1.0 default layout for the channels and sensors of an open file.
 
     The vibration channels are the channels with data in the frames (as the
-    loader takes them) that are not tachometer channels. Each record view
-    follows `charts.record_view()`, with the sensor stored in the file.
+    loader takes them) that are not tachometer channels. Each series is in
+    its channel's record unit, so the layout needs no sensor.
     """
     meta = f['metadata']
     ch_meta = meta.get('channels', {})
-    sensors = meta.get('scope_sensors', {})
     present: set[int] = set()
     for grp in _frame_groups(f, kind):
         present.update(int(k) for k in grp.keys() if k.isdigit())
@@ -73,18 +71,8 @@ def default_layout_for(f: h5py.File, kind: str) -> charts.ChartSet:
         cg = ch_meta.get(str(ch))
         return _decode(cg.attrs.get('role', 'vibration')) if cg is not None else 'vibration'
 
-    def view(ch: int) -> tuple[str, str]:
-        cg = ch_meta.get(str(ch))
-        if cg is None:
-            return charts.record_view(None, '', '')
-        sid = _decode(cg.attrs.get('scope_sensor_id', ''))
-        eu = (_decode(sensors[sid].attrs.get('engineering_units', ''))
-              if sid and sid in sensors else None)
-        return charts.record_view(eu or None, _decode(cg.attrs.get('target_unit', '')),
-                                  _decode(cg.attrs.get('amplitude_mode', '')))
-
     vibration = sorted(ch for ch in present if role(ch) != 'tachometer')
-    return charts.default_layout(vibration, view)
+    return charts.default_layout(vibration)
 
 
 def _kind_and_version(h5: Path) -> tuple[str, int]:

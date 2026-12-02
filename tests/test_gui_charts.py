@@ -2,8 +2,9 @@
 
 One tab for each chart; the selected chart stays selected over a rebuild;
 a chart not on screen is not drawn, but the cards of every spectrum chart
-update; a channel that cannot show the chart unit has an empty series and
-the reason in its legend. The tests make a dearpygui context, never a
+update; each series is in its channel's record unit and mode; two units
+are two subplots or two y axes; a channel of a third unit has an empty
+series and the reason in its legend. The tests make a dearpygui context, never a
 viewport.
 """
 
@@ -53,13 +54,10 @@ class _Host:
 
 def _layout(*extra):
     return ChartSet((
-        ChartSpec('c1', 'waveform', 'Waveform', channels=(0, 1), unit='g'),
-        ChartSpec('c2', 'spectrum', 'Spectrum', channels=(0, 1), unit='g',
-                  amplitude_mode='0-P'),
-        ChartSpec('c3', 'trend', 'Trend', channels=(0,), unit='in/s',
-                  amplitude_mode='RMS'),
-        ChartSpec('s1', 'summary', 'Summary', channels=(0, 1), unit='',
-                  amplitude_mode=''),
+        ChartSpec('c1', 'waveform', 'Waveform', channels=(0, 1)),
+        ChartSpec('c2', 'spectrum', 'Spectrum', channels=(0, 1)),
+        ChartSpec('c3', 'trend', 'Trend', channels=(0,)),
+        ChartSpec('s1', 'summary', 'Summary', channels=(0, 1)),
     ) + tuple(extra))
 
 
@@ -187,8 +185,7 @@ def test_the_selected_page_stays_selected_over_a_rebuild(view):
     dpg.set_value(ui.MAIN_CHART_TAB_BAR, ui.page_tab('p2'))
     assert view.selected_page_id() == 'p2'
     view.collector.chart_set = _layout(
-        ChartSpec('c4', 'spectrum', 'Second', channels=(0,), unit='in/s',
-                  amplitude_mode='RMS'))
+        ChartSpec('c4', 'spectrum', 'Second', channels=(0,)))
     view.rebuild()
     assert _tab_ids() == ['p1', 'p2', 'p3', 'p4', 'p5']
     assert view.selected_page_id() == 'p2'
@@ -206,8 +203,7 @@ def test_a_removed_selected_page_selects_the_first(view):
 
 
 def test_a_rebuild_does_not_duplicate_cards(view):
-    view.collector.chart_set = _layout(ChartSpec('c4', 'trend', 'T2', channels=(0,),
-                                                 unit='g', amplitude_mode='RMS'))
+    view.collector.chart_set = _layout(ChartSpec('c4', 'trend', 'T2', channels=(0,)))
     view.rebuild()
     cards = [i for i in _descendants(ui.summary_grid('s1'))
              if dpg.get_item_alias(i) in (ui.card('s1', 0), ui.card('s1', 1))]
@@ -248,32 +244,89 @@ def test_force_draws_the_new_tab_at_once(view, monkeypatch):
     assert _xs(ui.chart_series('c1', 0)) == pytest.approx((r.time_vec * 1000.0).tolist())
 
 
-def test_series_are_in_the_chart_unit(view, monkeypatch):
+def _set_record(dc, ch, unit, mode):
+    dc.config.channel_target_units[ch] = unit
+    dc.config.channel_amplitude_modes[ch] = mode
+
+
+def test_series_are_in_the_channel_record_unit_and_mode(view, monkeypatch):
+    dc = view.collector
+    _set_record(dc, 0, 'in/s', 'RMS')
+    view.rebuild()
+    monkeypatch.setattr(view, 'on_screen', lambda cid: True)
+    snap = dc.snapshot()
+    view.render(snap)
+    r = dc.result_view(snap, 0, 'in/s', 'RMS', peaks=True)
+    assert list(dpg.get_value(ui.chart_series('c2', 0))[1]) == pytest.approx(r.spectrum.tolist())
+    times, values = dc.get_trend_for_display('in/s', 'RMS', [0])[0]
+    assert list(dpg.get_value(ui.chart_series('c3', 0))[1]) == pytest.approx(values)
+    assert dpg.get_item_label(ui.chart_axis('c2', 'y')) == 'Amplitude, in/s RMS'
+
+
+def test_a_record_unit_change_builds_again(view):
+    before = _plot_id('c2')
+    _set_record(view.collector, 0, 'in/s', 'RMS')
+    view.rebuild()
+    assert _plot_id('c2') != before
+
+
+# ---------------------------------------------------------------------------
+# Two units on a chart; a third is not shown
+# ---------------------------------------------------------------------------
+
+def _parent_plot(series):
+    """The plot of a series: series -> y axis -> plot."""
+    return dpg.get_item_parent(dpg.get_item_parent(series))
+
+
+def test_two_units_are_two_subplots_of_one_x_range(view, monkeypatch):
+    """ch0 has a g sensor, ch1 none (mV): each gets its own subplot, with data."""
     monkeypatch.setattr(view, 'on_screen', lambda cid: True)
     snap = view.collector.snapshot()
     view.render(snap)
-    r = view.collector.result_view(snap, 0, 'g', '0-P', peaks=True)
-    assert list(dpg.get_value(ui.chart_series('c2', 0))[1]) == pytest.approx(r.spectrum.tolist())
-    times, values = view.collector.get_trend_for_display('in/s', 'RMS', [0])[0]
-    assert list(dpg.get_value(ui.chart_series('c3', 0))[1]) == pytest.approx(values)
+    assert _parent_plot(ui.chart_series('c2', 0)) == _plot_id('c2')
+    assert _parent_plot(ui.chart_series('c2', 1)) == dpg.get_alias_id(ui.chart_plot('c2', 1))
+    assert dpg.get_item_label(ui.chart_axis('c2', 'y')) == 'Amplitude, g 0-P'
+    assert dpg.get_item_label(ui.chart_axis('c2', 'yb')) == 'Amplitude, mV 0-P'
+    r1 = view.collector.result_view(snap, 1, None, None, peaks=False)
+    assert r1.unit == 'mV'
+    assert list(dpg.get_value(ui.chart_series('c2', 1))[1]) == pytest.approx(r1.spectrum.tolist())
+    subplots = dpg.get_item_parent(_plot_id('c2'))
+    conf = dpg.get_item_configuration(subplots)
+    assert conf['link_all_x'] is True
+    assert list(conf['row_ratios']) == [1.0, 1.0]
+    assert dpg.get_item_configuration(ui.chart_note('c2'))['show'] is False
 
 
-# ---------------------------------------------------------------------------
-# A channel that cannot show the chart unit
-# ---------------------------------------------------------------------------
+def test_two_units_on_a_second_y_axis_are_one_plot(view, monkeypatch):
+    layout = view.collector.chart_set
+    view.collector.chart_set = layout.replace_chart(
+        layout.chart('c2').evolve(unit_axes='second axis'))
+    view.rebuild()
+    assert not dpg.does_item_exist(ui.chart_plot('c2', 1))
+    assert _parent_plot(ui.chart_series('c2', 0)) == _plot_id('c2')
+    assert _parent_plot(ui.chart_series('c2', 1)) == _plot_id('c2')
+    assert dpg.get_item_parent(ui.chart_series('c2', 1)) == dpg.get_alias_id(
+        ui.chart_axis('c2', 'yb'))
 
-def test_a_channel_with_no_sensor_has_an_empty_series_and_the_reason(view, monkeypatch):
+
+def test_a_channel_of_a_third_unit_has_an_empty_series_and_the_reason(view, monkeypatch):
+    dc = view.collector
+    dc.config.enabled_channels = [0, 1, 2]
+    dc.set_scope_sensor(2, ScopeSensor(name='prox', engineering_units='mm', sensitivity=8.0))
+    dc.chart_set = ChartSet((ChartSpec('c1', 'spectrum', 'S', channels=(0, 1, 2)),))
+    view.rebuild()
     monkeypatch.setattr(view, 'on_screen', lambda cid: True)
-    view.render(view.collector.snapshot())
-    label = dpg.get_item_label(ui.chart_series('c2', 1))
-    assert label.endswith(charts.unreachable_reason(None, 'g'))
-    assert _xs(ui.chart_series('c2', 1)) == []
+    view.render(dc.snapshot())
+    label = dpg.get_item_label(ui.chart_series('c1', 2))
+    assert 'a third unit (mm 0-P)' in label
+    assert _xs(ui.chart_series('c1', 2)) == []
+    assert 'ch2: a third unit' in dpg.get_value(ui.chart_note('c1'))
 
 
 def test_an_absent_channel_stays_on_the_chart_and_says_so(view):
     view.collector.chart_set = _layout(
-        ChartSpec('c4', 'spectrum', 'Absent', channels=(0, 3), unit='g',
-                  amplitude_mode='0-P'))
+        ChartSpec('c4', 'spectrum', 'Absent', channels=(0, 3)))
     view.rebuild()
     assert dpg.get_item_label(ui.chart_series('c4', 3)).endswith('not present')
     assert 'ch3: not present' in dpg.get_value(ui.chart_note('c4'))
@@ -345,9 +398,12 @@ def test_the_main_window_shows_the_charts_of_the_collector(monkeypatch, tmp_path
         assert _tab_ids() == ['p1']
         assert [c for c in app._charts._pages[0].frames] == ['c1', 'c2', 'c3']
         snap = dc.snapshot()
-        r = dc.result_view(snap, 0, *dc.default_view_of(0), peaks=True)
-        assert dpg.get_value(ui.card('c3', 0, 'overall')) == f'{r.overall:.4f}'
-        assert r.overall == pytest.approx(1.0, rel=1e-3)   # 100 mV at 100 mV/g
+        r = dc.result_view(snap, 0, *dc.default_view_of(0), peaks=False)
+        assert list(dpg.get_value(ui.chart_series('c2', 0))[1]) == pytest.approx(
+            r.spectrum.tolist())
+        times, values = dc.get_trend_for_display(None, None, [0])[0]
+        assert list(dpg.get_value(ui.chart_series('c3', 0))[1]) == pytest.approx(values)
+        assert values[-1] == pytest.approx(1.0, rel=1e-3)   # 100 mV at 100 mV/g
     finally:
         dpg.destroy_context()
 
@@ -423,7 +479,7 @@ def test_orbit_never_draws_a_tachometer_channel(view, monkeypatch):
     _tach_on_1(view)
     view.collector.set_scope_sensor(0, None)         # both channels reach mV
     view.collector.chart_set = _layout(
-        ChartSpec('c4', 'orbit', 'Orbit', channels=(0, 1), unit='mV'))
+        ChartSpec('c4', 'orbit', 'Orbit', channels=(0, 1)))
     view.rebuild()
     monkeypatch.setattr(view, 'on_screen', lambda cid: True)
     view.render(view.collector.snapshot())
@@ -435,7 +491,7 @@ def test_a_disabled_tachometer_is_still_not_a_vibration_series(view):
     cfg = view.collector.config
     cfg.channel_roles = {3: 'tachometer'}          # not enabled
     view.collector.chart_set = _layout(
-        ChartSpec('c4', 'spectrum', 'S', channels=(0, 3), unit='g', amplitude_mode='0-P'))
+        ChartSpec('c4', 'spectrum', 'S', channels=(0, 3)))
     view.rebuild()
     assert not dpg.does_item_exist(ui.chart_series('c4', 3))
 
@@ -454,7 +510,7 @@ def test_orbit_pairs_samples_of_the_same_time():
 def test_orbit_draws_y_against_x_of_one_frame(view, monkeypatch):
     dc = view.collector
     dc.set_scope_sensor(1, ScopeSensor(name='acc', engineering_units='g', sensitivity=100.0))
-    dc.chart_set = _layout(ChartSpec('c4', 'orbit', 'Orbit', channels=(0, 1), unit='g'))
+    dc.chart_set = _layout(ChartSpec('c4', 'orbit', 'Orbit', channels=(0, 1)))
     view.rebuild()
     monkeypatch.setattr(view, 'on_screen', lambda cid: True)
     snap = dc.snapshot()
@@ -502,17 +558,18 @@ def _bearing_collector():
     return dc
 
 
-@pytest.mark.parametrize('unit, mode, factor', [
-    ('g', '0-P', 1.0),
-    ('mm/s2', 'RMS', 9806.65 / math.sqrt(2)),
-    ('in/s2', 'P-P', 9.80665 / 0.0254 * 2.0),
+@pytest.mark.parametrize('target_unit, mode, factor', [
+    ('', '0-P', 1.0),
+    ('in/s', 'RMS', 1 / math.sqrt(2)),
+    ('mm/s2', 'P-P', 2.0),
 ])
-def test_the_envelope_chart_is_the_sensor_eu_result_times_the_scale(view, unit, mode, factor,
-                                                                    monkeypatch):
+def test_the_envelope_chart_is_the_sensor_eu_in_the_channel_mode(view, target_unit, mode,
+                                                                factor, monkeypatch):
+    """The sensor quantity, whatever the record unit; the record mode."""
     from rev80 import envelope as rev80_env
     view.host.collector = dc = _bearing_collector()
-    dc.chart_set = ChartSet((ChartSpec('c1', 'envelope', 'E', channels=(0,), unit=unit,
-                                       amplitude_mode=mode),))
+    _set_record(dc, 0, target_unit, mode)
+    dc.chart_set = ChartSet((ChartSpec('c1', 'envelope', 'E', channels=(0,)),))
     view.rebuild()
     dpg.set_value(ui.chart_env('c1', 'lo'), 3000.0)
     dpg.set_value(ui.chart_env('c1', 'hi'), 5000.0)
@@ -526,13 +583,13 @@ def test_the_envelope_chart_is_the_sensor_eu_result_times_the_scale(view, unit, 
     assert list(xs) == pytest.approx(freq.tolist())
     assert list(ys) == pytest.approx((amp * factor).tolist(), rel=1e-9)
     assert max(ys) > 0
+    assert dpg.get_item_label(ui.chart_axis('c1', 'y')) == f'Envelope, g {mode}'
 
 
 def test_an_envelope_chart_not_on_screen_is_not_drawn(view, monkeypatch):
     view.host.collector = dc = _bearing_collector()
-    dc.chart_set = ChartSet((ChartSpec('c1', 'envelope', 'E', channels=(0,), unit='g',
-                                       amplitude_mode='0-P'),
-                             ChartSpec('c2', 'waveform', 'W', channels=(0,), unit='g')))
+    dc.chart_set = ChartSet((ChartSpec('c1', 'envelope', 'E', channels=(0,)),
+                             ChartSpec('c2', 'waveform', 'W', channels=(0,))))
     view.rebuild()
     calls = []
     monkeypatch.setattr(view, 'envelope_series', lambda *a: calls.append(a))
@@ -549,10 +606,10 @@ def test_an_envelope_chart_not_on_screen_is_not_drawn(view, monkeypatch):
 def _trend_with_rpm(view, unit='in/s', mode='RMS'):
     _tach_on_1(view)
     dc = view.collector
+    _set_record(dc, 0, unit, mode)
     dc.tach_trend[1] = {'rel_times': [0.0, 0.5, 1.0, 1.5],
                         'rpm': [1800.0, float('nan'), 1806.0, 1803.0]}
-    dc.chart_set = ChartSet((ChartSpec('c1', 'trend', 'T', channels=(0,), unit=unit,
-                                       amplitude_mode=mode, show_rpm=True, tach_channel=1),))
+    dc.chart_set = ChartSet((ChartSpec('c1', 'trend', 'T', channels=(0,), show_rpm=True, tach_channel=1),))
     view.rebuild()
     view.render(dc.snapshot(), force='p1')
     return dpg.get_value(ui.chart_rpm('c1'))[:2]
@@ -567,13 +624,27 @@ def test_shaft_speed_on_y2_skips_a_missing_reading(view):
 
 
 def test_shaft_speed_has_no_unit_scaling(view):
-    """The chart unit never scales a shaft speed; only the rotation unit does."""
+    """The record unit never scales a shaft speed; only the rotation unit does."""
     _, in_s = _trend_with_rpm(view, 'in/s', 'RMS')
     _, g = _trend_with_rpm(view, 'g', 'P-P')
     assert list(in_s) == list(g)
     view.collector.config.rotation_unit = 'Hz'
     _, hz = _trend_with_rpm(view)
     assert list(hz) == pytest.approx([30.0, 30.1, 30.05])
+
+
+def test_a_trend_cursor_is_on_each_subplot(view, monkeypatch):
+    """ch0 in g, ch1 in mV: two subplots, a browse cursor on each."""
+    dc = view.collector
+    dc.chart_set = ChartSet((ChartSpec('c1', 'trend', 'T', channels=(0, 1)),))
+    view.rebuild()
+    monkeypatch.setattr(type(dc), 'is_streaming', property(lambda s: False))
+    view.update_cursors(dc.snapshot())
+    for sub, axis in ((0, 'y'), (1, 'yb')):
+        assert dpg.get_item_parent(ui.chart_cursor('c1', sub)) == dpg.get_alias_id(
+            ui.chart_axis('c1', axis))
+    view.set_burst_lines([0.5])
+    assert dpg.does_item_exist(ui.chart_bursts('c1', 1))
 
 
 def test_a_trend_without_shaft_speed_has_no_y2(view):
@@ -583,13 +654,24 @@ def test_a_trend_without_shaft_speed_has_no_y2(view):
 
 
 # ---------------------------------------------------------------------------
-# Orbit: two traces of one frame, in one unit, with the same span
+# Orbit: two traces of one frame, each in its record unit
 # ---------------------------------------------------------------------------
+
+def test_orbit_in_mixed_units_has_no_equal_aspects(view):
+    """ch0 in g, ch1 (no sensor) in mV: each axis says its unit."""
+    view.collector.chart_set = _layout(ChartSpec('c4', 'orbit', 'Orbit', channels=(0, 1)))
+    view.rebuild()
+    assert dpg.get_item_configuration(ui.chart_plot('c4'))['equal_aspects'] is False
+    assert dpg.get_item_label(ui.chart_axis('c4', 'x')).endswith(', g')
+    assert dpg.get_item_label(ui.chart_axis('c4', 'y')).endswith(', mV')
+
 
 def test_orbit_in_an_integrated_unit_has_the_same_span_and_equal_axes(view, monkeypatch):
     dc = view.collector
     dc.set_scope_sensor(1, ScopeSensor(name='acc', engineering_units='g', sensitivity=100.0))
-    dc.chart_set = _layout(ChartSpec('c4', 'orbit', 'Orbit', channels=(0, 1), unit='in/s'))
+    _set_record(dc, 0, 'in/s', '')
+    _set_record(dc, 1, 'in/s', '')
+    dc.chart_set = _layout(ChartSpec('c4', 'orbit', 'Orbit', channels=(0, 1)))
     view.rebuild()
     monkeypatch.setattr(view, 'on_screen', lambda cid: cid == 'c4')
     snap = dc.snapshot()
@@ -632,8 +714,7 @@ def test_a_layout_change_builds_again_and_autoscales(view):
     before = _plot_id('c1')
     view.host._autoscale_pending = False
     view.collector.chart_set = _layout(
-        ChartSpec('c4', 'spectrum', 'Second', channels=(0,), unit='in/s',
-                  amplitude_mode='RMS'))
+        ChartSpec('c4', 'spectrum', 'Second', channels=(0,)))
     view.rebuild()
     assert _plot_id('c1') != before
     assert view.host._autoscale_pending is True

@@ -155,9 +155,8 @@ def mixed():
     dc.config.channel_target_units = {0: 'in/s'}
     dc.config.channel_amplitude_modes = {0: 'RMS'}
     v = _view(dc, (
-        ChartSpec('c1', 'spectrum', 'Spectrum', channels=(0,), unit='in/s',
-                  amplitude_mode='RMS'),
-        ChartSpec('s1', 'summary', 'Summary', channels=(0, 1), unit='', amplitude_mode=''),
+        ChartSpec('c1', 'spectrum', 'Spectrum', channels=(0,)),
+        ChartSpec('s1', 'summary', 'Summary', channels=(0, 1)),
     ), ('c1', 's1', None, None))
     yield v
     dpg.destroy_context()
@@ -215,8 +214,7 @@ def test_a_reflow_requests_a_redraw_so_the_values_return(mixed):
 def test_a_bearing_signal_gives_the_record_crest_and_kurtosis():
     """Crest factor and kurtosis on an impulsive signal, not a pure tone (kurtosis 1.5)."""
     dc = _bearing_collector()
-    v = _view(dc, (ChartSpec('s1', 'summary', 'Summary', channels=(0,), unit='',
-                             amplitude_mode='', averaging=True, n_averages=4),),
+    v = _view(dc, (ChartSpec('s1', 'summary', 'Summary', channels=(0,), averaging=True, n_averages=4),),
               ('s1',), preset='single plot')
     try:
         v.on_screen = lambda cid: True

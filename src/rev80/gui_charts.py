@@ -3,17 +3,18 @@
 `ChartsView` builds one tab for each page of `DataCollector.chart_layout()`.
 A page is a preset split into frames (`gui_pages`); each frame holds a pane:
 a chart or a summary (the result cards). It draws them from one frame
-snapshot. A chart sets the unit and amplitude mode of every series on it; a
-summary card shows its channel in that channel's record unit and mode. The
-record unit sets only what is stored.
+snapshot. Every series and every summary card is in its channel's record
+unit and mode (an envelope series: the sensor quantity, in the channel's
+mode). A chart with two units shows them as two subplots with a shared x
+axis, or on a second y axis (`ChartSpec.unit_axes`).
 
 Rules (CONTRIBUTING.md, "4.1 Threads and data flow"):
 
 - A pane is drawn only while it is on screen. A pane on no page is not
   built, not drawn and not computed.
-- A channel that cannot show the chart unit, or that is not in the data,
-  has an empty series and the reason in its legend label. Never mV under an
-  engineering-unit axis.
+- A channel that cannot show its unit, one of a third unit, or one that
+  is not in the data, has an empty series and the reason in its legend
+  label. Never mV under an engineering-unit axis.
 - Crest factor and kurtosis are never averaged; a spectrum chart or a
   summary averages its own spectrum and overall over contiguous valid
   frames.
@@ -89,7 +90,7 @@ def averaging_text(n_got: int, n_want: int, gap: bool) -> str:
 def same_time_indices(t_x: np.ndarray, t_y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Indices of the samples of two traces of one frame that have the same time.
 
-    Two channels in one chart unit can need a different number of
+    Two channels in one unit can need a different number of
     integration steps, and so have a different overlap-save trim. A pair by
     index would then join samples that are not simultaneous.
     """
@@ -132,6 +133,12 @@ class ChartsView:
         self._watch = gui_pages.SizeWatch()
         # The last measured page-host height: the first split of a new build.
         self._host_h = 0
+        # chart id -> the build's unit groups [(view, [ch, ...])], the
+        # checked channels with no data {ch: reason}, and the (x, y) axis
+        # names of each plot (two for subplots).
+        self._groups: dict[str, list] = {}
+        self._excluded: dict[str, dict] = {}
+        self._plot_axes: dict[str, list] = {}
 
     @property
     def collector(self):
@@ -181,6 +188,9 @@ class ChartsView:
         self._time_x0_ms.clear()
         self._rows.clear()
         self._summary_cols.clear()
+        self._groups.clear()
+        self._excluded.clear()
+        self._plot_axes.clear()
         self._watch.forget()
         roles, eus = self._channel_context()
         if dpg.does_item_exist(ui.MAIN_CHART_TAB_BAR):
@@ -257,47 +267,84 @@ class ChartsView:
         role_for = self.collector.config.role_for
         return [ch for ch in dict.fromkeys(spec.channels) if role_for(ch) != 'tachometer']
 
-    def _series_label(self, spec, ch, roles, eus) -> str:
+    def _series_label(self, spec, ch, roles) -> str:
         name = self.collector.config.name_for(ch)
         if ch not in roles:
             return f'{name}: not present'
-        ok, why = rev80_charts.channel_selectable(spec, ch, roles, eus)
-        return name if ok else f'{name}: {why}'
+        why = self._excluded.get(spec.chart_id, {}).get(ch)
+        return f'{name}: {why}' if why else name
 
-    def _y_label(self, spec) -> str:
-        unit, mode = spec.unit, spec.amplitude_mode
+    def _y_label(self, spec, view) -> str:
+        """The y label for the series in `view` (unit, mode); no unit for None."""
+        unit = f', {rev80_charts.unit_label(view)}' if view else ''
         if spec.chart_type == 'trend':
-            return f'Overall, {unit} {mode}{self.host._band_suffix()}'
+            return f'Overall{unit}{self.host._band_suffix()}'
         if spec.chart_type == 'envelope':
-            return f'Envelope, {unit} {mode}'
-        if spec.chart_type == 'spectrum':
-            return f'Amplitude, {unit} {mode}'
-        return f'Amplitude, {unit}'
+            return f'Envelope{unit}'
+        return f'Amplitude{unit}'
 
     def _build_chart(self, spec, roles, eus) -> None:
-        """A chart in the current container: its note, its controls and its plot."""
+        """A chart in the current container: its note, its controls and its plot or subplots."""
         cid = spec.chart_id
-        problems = rev80_charts.problems(spec, roles, eus)
+        views = self.collector.record_views()
+        problems = rev80_charts.problems(spec, roles, eus, views)
         dpg.add_text('; '.join(problems), tag=ui.chart_note(cid),
                      color=_c('YELLOW'), wrap=0, show=bool(problems))
         if spec.chart_type == 'envelope':
             self._build_envelope_controls(spec)
+        groups, excluded = rev80_charts.unit_groups(spec, roles, eus, views)
+        self._groups[cid], self._excluded[cid] = groups, excluded
+        if spec.chart_type == 'orbit':
+            self._build_orbit_plot(spec, groups)
+            self._build_series(spec, roles)
+            return
         x_label = {
             'waveform': 'Time, ms', 'spectrum': 'Frequency, Hz', 'trend': 'Time, s',
             'envelope': 'Modulation frequency, Hz',
-            'orbit': f'{self._orbit_name(spec, 0)}, {spec.unit}',
         }[spec.chart_type]
-        y_label = (f'{self._orbit_name(spec, 1)}, {spec.unit}' if spec.chart_type == 'orbit'
-                   else self._y_label(spec))
-        with dpg.plot(label=spec.name, width=-1, height=-1, tag=ui.chart_plot(cid),
-                      crosshairs=True, equal_aspects=spec.chart_type == 'orbit'):
-            dpg.add_plot_legend(location=dpg.mvPlot_Location_East, tag=ui.chart_legend(cid))
-            dpg.add_plot_axis(dpg.mvXAxis, label=x_label, tag=ui.chart_axis(cid, 'x'))
-            dpg.add_plot_axis(dpg.mvYAxis, label=y_label, tag=ui.chart_axis(cid, 'y'))
-            if spec.chart_type == 'trend' and spec.show_rpm:
-                dpg.add_plot_axis(dpg.mvYAxis2, label=self._rpm_axis_label(),
+        y_labels = [self._y_label(spec, v) for v, _ in groups] or [self._y_label(spec, None)]
+        if len(y_labels) > 1 and spec.unit_axes == 'subplots':
+            # Equal heights; one x range for both.
+            with dpg.subplots(len(y_labels), 1, label=spec.name, width=-1, height=-1,
+                              link_all_x=True, row_ratios=[1.0] * len(y_labels)):
+                for i, y_label in enumerate(y_labels):
+                    self._add_plot(spec, i, f'##{cid}_{i}', x_label, [y_label])
+            self._plot_axes[cid] = [('x', 'y'), ('xb', 'yb')]
+        else:
+            self._add_plot(spec, 0, spec.name, x_label, y_labels)
+            self._plot_axes[cid] = [('x', 'y')]
+        self._build_series(spec, roles)
+
+    def _add_plot(self, spec, sub: int, label: str, x_label: str, y_labels: list,
+                  equal_aspects: bool = False) -> None:
+        """One plot: an x axis and one y axis for each label (the second is
+        'yb', on the right); on the first plot of a trend, the shaft-speed axis."""
+        cid = spec.chart_id
+        with dpg.plot(label=label, width=-1, height=-1, tag=ui.chart_plot(cid, sub),
+                      crosshairs=True, equal_aspects=equal_aspects):
+            dpg.add_plot_legend(location=dpg.mvPlot_Location_East,
+                                tag=ui.chart_legend(cid, sub))
+            dpg.add_plot_axis(dpg.mvXAxis, label=x_label,
+                              tag=ui.chart_axis(cid, 'xb' if sub else 'x'))
+            y_types = (dpg.mvYAxis, dpg.mvYAxis2)
+            for j, y_label in enumerate(y_labels):
+                name = 'yb' if sub or j else 'y'
+                dpg.add_plot_axis(y_types[j], label=y_label, tag=ui.chart_axis(cid, name))
+            if sub == 0 and spec.chart_type == 'trend' and spec.show_rpm:
+                rpm_type = dpg.mvYAxis2 if len(y_labels) == 1 else dpg.mvYAxis3
+                dpg.add_plot_axis(rpm_type, label=self._rpm_axis_label(),
                                   tag=ui.chart_axis(cid, 'y2'))
-        self._build_series(spec, roles, eus)
+
+    def _build_orbit_plot(self, spec, groups) -> None:
+        """Y against X, each axis in its channel's unit; equal aspects in one unit."""
+        unit_of = {chs[0]: view[0] for view, chs in groups}
+        units = [unit_of.get(ch, '') for ch in spec.channels[:2]]
+        units += [''] * (2 - len(units))
+        x_label, y_label = (f'{self._orbit_name(spec, i)}' + (f', {u}' if u else '')
+                            for i, u in enumerate(units))
+        self._add_plot(spec, 0, spec.name, x_label, [y_label],
+                       equal_aspects=bool(units[0]) and units[0] == units[1])
+        self._plot_axes[spec.chart_id] = [('x', 'y')]
 
     def _orbit_name(self, spec, i: int) -> str:
         if len(spec.channels) > i:
@@ -309,22 +356,29 @@ class ChartsView:
         unit = self.collector.config.rotation_unit or DEFAULT_ROTATION_UNIT
         return f'Shaft speed, {ROTATION_UNIT_LABELS.get(unit, unit)}'
 
-    def _build_series(self, spec, roles, eus) -> None:
+    def _axis_of(self, cid: str) -> dict:
+        """{ch: y axis name} of the build: the first unit 'y', the second 'yb'."""
+        return {ch: ('yb' if g else 'y')
+                for g, (_, chs) in enumerate(self._groups.get(cid, [])) for ch in chs}
+
+    def _build_series(self, spec, roles) -> None:
         cid = spec.chart_id
-        y_axis = ui.chart_axis(cid, 'y')
         themes = self.host._channel_themes
         if spec.chart_type == 'orbit':
             if len(spec.channels) == 2:
                 ch = spec.channels[1]
                 tag = ui.chart_series(cid, ch)
                 label = f'{self._orbit_name(spec, 1)} against {self._orbit_name(spec, 0)}'
-                dpg.add_line_series([], [], label=label, tag=tag, parent=y_axis)
+                dpg.add_line_series([], [], label=label, tag=tag,
+                                    parent=ui.chart_axis(cid, 'y'))
                 if themes:
                     dpg.bind_item_theme(tag, themes[ch % len(themes)])
             return
+        axis_of = self._axis_of(cid)
         for ch in self._series_channels(spec, roles):
+            y_axis = ui.chart_axis(cid, axis_of.get(ch, 'y'))
             tag = ui.chart_series(cid, ch)
-            dpg.add_line_series([], [], label=self._series_label(spec, ch, roles, eus),
+            dpg.add_line_series([], [], label=self._series_label(spec, ch, roles),
                                 tag=tag, parent=y_axis)
             if themes:
                 dpg.bind_item_theme(tag, themes[ch % len(themes)])
@@ -560,10 +614,16 @@ class ChartsView:
                 self._draw_orbit(spec, snapshot)
         self.update_cursors(snapshot)
 
+    def _has_data(self, spec, ch) -> bool:
+        """False for a channel of the build that gets no data (`unit_groups()`)."""
+        return ch not in self._excluded.get(spec.chart_id, {})
+
     def _spectrum_views(self, spec, snapshot, roles) -> dict:
+        """Each series in its channel's record unit and mode (None: the record view)."""
         n = self.n_averages_for(spec)
-        return {ch: self.collector.result_view(snapshot, ch, spec.unit, spec.amplitude_mode,
-                                               n_averages=n, peaks=False)
+        return {ch: (self.collector.result_view(snapshot, ch, None, None,
+                                                n_averages=n, peaks=False)
+                     if self._has_data(spec, ch) else None)
                 for ch in self._series_channels(spec, roles)}
 
     def _summary_views(self, spec, snapshot, roles) -> dict:
@@ -687,7 +747,8 @@ class ChartsView:
     def _draw_waveform(self, spec, snapshot, roles) -> None:
         cid = spec.chart_id
         for ch in self._series_channels(spec, roles):
-            r = self.collector.result_view(snapshot, ch, spec.unit, None, peaks=False)
+            r = (self.collector.result_view(snapshot, ch, None, None, peaks=False)
+                 if self._has_data(spec, ch) else None)
             if r is None:
                 self._set(ui.chart_series(cid, ch), [[], []])
                 continue
@@ -698,11 +759,16 @@ class ChartsView:
                 self._time_x0_ms[cid] = float(t_ms[0])
             self._set(ui.chart_series(cid, ch), [t_ms.tolist(), r.time_data.tolist()])
 
+    def _trend_data(self, spec, roles) -> dict:
+        """{ch: (times, values)}: each channel in its record view; ([], []) with no data."""
+        channels = [ch for ch in self._series_channels(spec, roles) if self._has_data(spec, ch)]
+        data = self.collector.get_trend_for_display(None, None, channels)
+        return {ch: data.get(ch, ([], [])) for ch in self._series_channels(spec, roles)}
+
     def _draw_trend(self, spec, roles) -> None:
         cid = spec.chart_id
-        channels = self._series_channels(spec, roles)
-        data = self.collector.get_trend_for_display(spec.unit, spec.amplitude_mode, channels)
-        for ch in channels:
+        data = self._trend_data(spec, roles)
+        for ch in data:
             times, values = data.get(ch, ([], []))
             self._set(ui.chart_series(cid, ch), [list(times), list(values)])
         if spec.show_rpm and spec.tach_channel is not None:
@@ -722,17 +788,18 @@ class ChartsView:
         self._set(ui.chart_rpm(spec.chart_id), [xs, ys])
 
     def _draw_orbit(self, spec, snapshot) -> None:
-        """Channel Y against channel X, the same frame and the same unit and span."""
+        """Channel Y against channel X, the same frame, each in its record unit."""
         cid = spec.chart_id
         if len(spec.channels) != 2 or spec.channels[0] == spec.channels[1]:
             return
         cx, cy = spec.channels
         tag = ui.chart_series(cid, cy)
-        if len(self._series_channels(spec)) != 2:
-            self._set(tag, [[], []])               # a tachometer is never a trace
+        if (len(self._series_channels(spec)) != 2       # a tachometer is never a trace
+                or not (self._has_data(spec, cx) and self._has_data(spec, cy))):
+            self._set(tag, [[], []])
             return
-        rx = self.collector.result_view(snapshot, cx, spec.unit, None, peaks=False)
-        ry = self.collector.result_view(snapshot, cy, spec.unit, None, peaks=False)
+        rx = self.collector.result_view(snapshot, cx, None, None, peaks=False)
+        ry = self.collector.result_view(snapshot, cy, None, None, peaks=False)
         if rx is None or ry is None:
             self._set(tag, [[], []])
             return
@@ -788,10 +855,15 @@ class ChartsView:
         self.host._redraw()
 
     def envelope_series(self, spec, ch, sample):
-        """(freq, amplitude) of one channel's envelope spectrum in the chart unit, or None."""
+        """(freq, amplitude) of one channel's envelope spectrum, or None.
+
+        In the sensor quantity (no integration) and the channel's record mode.
+        """
         sensor = self.collector.scope_sensors.get(ch)
         eu = sensor.engineering_units if sensor is not None else None
-        if sample is None or not rev80_charts.unit_reachable(eu, spec.unit, 'envelope'):
+        unit, mode = rev80_charts.series_view('envelope', eu, self.collector.default_view_of(ch))
+        if (sample is None or not self._has_data(spec, ch)
+                or not rev80_charts.unit_reachable(eu, unit, 'envelope')):
             return None
         signal, samplerate, sensor_eu = self.collector.eu_scaled_raw(ch, sample)
         self._update_env_warning(spec.chart_id, samplerate)
@@ -811,7 +883,7 @@ class ChartsView:
             self._set(ui.chart_env(spec.chart_id, 'info'),
                       f'demodulating {band[0]:.0f}-{band[1]:.0f} Hz{auto}   '
                       f'envelope to {freq[-1]:.0f} Hz')
-        return freq, amp * envelope_scale(sensor_eu, spec.unit, spec.amplitude_mode)
+        return freq, amp * envelope_scale(sensor_eu, unit, mode)
 
     def _draw_envelope(self, spec, snapshot, roles) -> None:
         for ch in self._series_channels(spec, roles):
@@ -848,20 +920,23 @@ class ChartsView:
         for spec in self.layout.charts:
             if spec.chart_type != 'trend':
                 continue
-            tag = ui.chart_cursor(spec.chart_id)
-            axis = ui.chart_axis(spec.chart_id, 'y')
-            if rel_time is None:
-                if dpg.does_item_exist(tag):
-                    dpg.configure_item(tag, show=False)
-                continue
-            if not dpg.does_item_exist(axis):
-                continue
-            if not dpg.does_item_exist(tag):
-                dpg.add_inf_line_series([rel_time], tag=tag, parent=axis, label='##cursor')
-                dpg.bind_item_theme(tag, self._cursor_theme())
-            else:
-                dpg.set_value(tag, [[rel_time]])
-            dpg.configure_item(tag, show=True)
+            for sub, (_, y) in enumerate(self._plot_axes.get(spec.chart_id, [])):
+                self._set_cursor(ui.chart_cursor(spec.chart_id, sub),
+                                 ui.chart_axis(spec.chart_id, y), rel_time)
+
+    def _set_cursor(self, tag: str, axis: str, rel_time: float | None) -> None:
+        if rel_time is None:
+            if dpg.does_item_exist(tag):
+                dpg.configure_item(tag, show=False)
+            return
+        if not dpg.does_item_exist(axis):
+            return
+        if not dpg.does_item_exist(tag):
+            dpg.add_inf_line_series([rel_time], tag=tag, parent=axis, label='##cursor')
+            dpg.bind_item_theme(tag, self._cursor_theme())
+        else:
+            dpg.set_value(tag, [[rel_time]])
+        dpg.configure_item(tag, show=True)
 
     def _cursor_theme(self) -> int:
         """The theme of the trend cursor, made once."""
@@ -880,12 +955,14 @@ class ChartsView:
         for spec in self.layout.charts:
             if spec.chart_type != 'trend':
                 continue
-            tag = ui.chart_bursts(spec.chart_id)
-            if dpg.does_item_exist(tag):
-                dpg.delete_item(tag)
-            axis = ui.chart_axis(spec.chart_id, 'y')
-            if self._burst_times and dpg.does_item_exist(axis):
-                dpg.add_inf_line_series(self._burst_times, parent=axis, tag=tag, label='Burst')
+            for sub, (_, y) in enumerate(self._plot_axes.get(spec.chart_id, [])):
+                tag = ui.chart_bursts(spec.chart_id, sub)
+                if dpg.does_item_exist(tag):
+                    dpg.delete_item(tag)
+                axis = ui.chart_axis(spec.chart_id, y)
+                if self._burst_times and dpg.does_item_exist(axis):
+                    dpg.add_inf_line_series(self._burst_times, parent=axis, tag=tag,
+                                            label='Burst')
 
     # ------------------------------------------------------------------
     # Axes, legends, clear
@@ -895,55 +972,71 @@ class ChartsView:
         """Scale every chart's axes; returns the axes locked with set_axis_limits.
 
         The host releases them one frame later, so the user can pan and zoom.
+        Each unit's y axis is scaled to its own series.
         """
         locked: list[str] = []
         roles, _ = self._channel_context()
         for spec in self.layout.charts:
             cid = spec.chart_id
-            x, y, y2 = (ui.chart_axis(cid, a) for a in ('x', 'y', 'y2'))
-            if not dpg.does_item_exist(x):
+            axis = {a: ui.chart_axis(cid, a) for a in ('x', 'xb', 'y', 'yb', 'y2')}
+            if not dpg.does_item_exist(axis['x']):
                 continue
+            xs = [axis[a] for a in ('x', 'xb') if dpg.does_item_exist(axis[a])]
+            ys = [axis[a] for a in ('y', 'yb') if dpg.does_item_exist(axis[a])]
             kind = spec.chart_type
             if kind == 'waveform' and self.collector.config.acquisition_period > 0.5:
                 start = self._time_x0_ms.get(cid, 0.0) + time_window_offset_ms
-                dpg.set_axis_limits(x, start, start + time_window_range_ms)
-                locked.append(x)
-                dpg.fit_axis_data(y)
+                for x in xs:
+                    dpg.set_axis_limits(x, start, start + time_window_range_ms)
+                    locked.append(x)
+                for y in ys:
+                    dpg.fit_axis_data(y)
             elif kind == 'trend':
-                locked += self._autoscale_trend(spec, roles, x, y)
-                if dpg.does_item_exist(y2):
-                    dpg.fit_axis_data(y2)
+                locked += self._autoscale_trend(spec, roles, xs)
+                if dpg.does_item_exist(axis['y2']):
+                    dpg.fit_axis_data(axis['y2'])
             else:
-                dpg.fit_axis_data(x)
-                dpg.fit_axis_data(y)
+                for a in xs + ys:
+                    dpg.fit_axis_data(a)
         return locked
 
-    def _autoscale_trend(self, spec, roles, x, y) -> list[str]:
-        channels = self._series_channels(spec, roles)
-        data = self.collector.get_trend_for_display(spec.unit, spec.amplitude_mode, channels)
-        times = [t for ch in channels for t in data.get(ch, ([], []))[0] if math.isfinite(t)]
-        values = [v for ch in channels for v in data.get(ch, ([], []))[1] if math.isfinite(v)]
+    def _autoscale_trend(self, spec, roles, xs: list) -> list[str]:
+        """x over every series, padded; each unit's y axis from 0 to 1.1 x its peak."""
+        data = self._trend_data(spec, roles)
+        times = [t for ts, _ in data.values() for t in ts if math.isfinite(t)]
         locked = []
-        if times:
-            pad = max((max(times) - min(times)) * 0.1, 0.5)
-            dpg.set_axis_limits(x, min(times) - pad, max(times) + pad)
-            locked.append(x)
-        else:
-            dpg.fit_axis_data(x)
-        peak = max(values, default=0.0)
-        if peak > 0.0:
-            dpg.set_axis_limits(y, 0.0, peak * 1.1)
-            locked.append(y)
-        else:
-            dpg.fit_axis_data(y)
+        for x in xs:
+            if times:
+                pad = max((max(times) - min(times)) * 0.1, 0.5)
+                dpg.set_axis_limits(x, min(times) - pad, max(times) + pad)
+                locked.append(x)
+            else:
+                dpg.fit_axis_data(x)
+        by_axis: dict[str, list[float]] = {}
+        for ch, name in self._axis_of(spec.chart_id).items():
+            values = data.get(ch, ([], []))[1]
+            by_axis.setdefault(name, []).extend(v for v in values if math.isfinite(v))
+        for name in ('y', 'yb'):
+            y = ui.chart_axis(spec.chart_id, name)
+            if not dpg.does_item_exist(y):
+                continue
+            peak = max(by_axis.get(name, []), default=0.0)
+            if peak > 0.0:
+                dpg.set_axis_limits(y, 0.0, peak * 1.1)
+                locked.append(y)
+            else:
+                dpg.fit_axis_data(y)
         return locked
 
     def ensure_legends(self) -> None:
         """Re-create a legend that dearpygui dropped after a series change."""
         for spec in self.layout.charts:
-            plot, legend = ui.chart_plot(spec.chart_id), ui.chart_legend(spec.chart_id)
-            if dpg.does_item_exist(plot) and not dpg.does_item_exist(legend):
-                dpg.add_plot_legend(location=dpg.mvPlot_Location_East, tag=legend, parent=plot)
+            for sub in range(len(self._plot_axes.get(spec.chart_id, []))):
+                plot = ui.chart_plot(spec.chart_id, sub)
+                legend = ui.chart_legend(spec.chart_id, sub)
+                if dpg.does_item_exist(plot) and not dpg.does_item_exist(legend):
+                    dpg.add_plot_legend(location=dpg.mvPlot_Location_East, tag=legend,
+                                        parent=plot)
 
     def clear(self) -> None:
         """Empty every series and card: the cache was cleared."""
@@ -955,7 +1048,8 @@ class ChartsView:
             self._set(ui.chart_rpm(cid), [[], []])
             if spec.chart_type == 'summary':
                 self._update_cards(spec, dict.fromkeys(self._series_channels(spec)))
-            tag = ui.chart_cursor(cid)
-            if dpg.does_item_exist(tag):
-                dpg.configure_item(tag, show=False)
+            for sub in range(len(self._plot_axes.get(cid, []))):
+                tag = ui.chart_cursor(cid, sub)
+                if dpg.does_item_exist(tag):
+                    dpg.configure_item(tag, show=False)
         self._env_auto_band.clear()

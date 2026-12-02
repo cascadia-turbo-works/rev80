@@ -1,12 +1,12 @@
 """The Charts tab of the configuration dialog: edit the chart layout.
 
 Two sub-tabs. **Charts**: one table row for each pane (a chart or a
-summary): remove, type, name, channels, unit and options; below the table a
+summary): remove, type, name, channels, units and options; below the table a
 type combo and an add button. **Pages**: the page list (add, remove, move,
 rename), the preset of the selected page and a copy of the page with one
 pane combo in each frame, and the panes that are on no page. The rules of
-an edit (which units, which channels, a new pane, a pane in one frame at
-most, no pane lost) are pure functions in `rev80.charts`; this module holds
+an edit (which channels, at most two units on a chart, a new pane, a pane
+in one frame at most, no pane lost) are pure functions in `rev80.charts`; this module holds
 the widgets only.
 
 Edits go to a working copy. The dialog's Close calls `apply()`: the copy
@@ -41,14 +41,13 @@ from rev80.util import UI_Elements as ui
 log = logging.getLogger(__name__)
 
 _NAME_W = 140
-_UNIT_W = 110
 _ORBIT_W = 110
 _N_W = 90
-_MODE_W = 80
+_UNIT_AXES_W = 120
 #: Channel checkboxes in one line of a pane card; more go to the next line.
 _CHANNELS_PER_LINE = 4
-#: Column weights of a pane card: channels, unit, mode, options.
-_CARD_COLUMN_WEIGHTS = (3.0, 1.0, 1.0, 1.6)
+#: Column weights of a pane card: channels, units, options.
+_CARD_COLUMN_WEIGHTS = (3.0, 1.2, 1.6)
 _PAGE_LIST_W = 200
 _PRESET_W = 180
 #: Space under the page copy for the "Not on a page" line and the status.
@@ -250,7 +249,7 @@ class ChartsTab:
         """A new pane, in the first empty frame of the selected page, else on no page."""
         roles, eus = self._channel_context()
         spec = rev80_charts.new_chart(self.working, chart_type, roles, eus,
-                                      self.collector.default_view_of)
+                                      self.collector.record_views())
         self.working = self.working.with_new_chart(spec, self.page_id)
         self.edited = True
         self.refresh()
@@ -369,13 +368,11 @@ class ChartsTab:
         self._edit(rev80_charts.swapped_orbit(self._spec(cid)))
         self.refresh()
 
-    def set_unit(self, cid: str, unit: str) -> None:
-        self._edit(self._spec(cid).evolve(unit=unit))
-        self.refresh()
-
-    def set_mode(self, cid: str, mode: str) -> None:
-        # No refresh: the mode changes no other widget of the card.
-        self._edit(self._spec(cid).evolve(amplitude_mode=mode))
+    def set_unit_axes(self, cid: str, label: str) -> None:
+        """'Subplots' or 'Second y axis' (a combo label, or the value itself)."""
+        by_label = {v: k for k, v in rev80_charts.UNIT_AXES_LABELS.items()}
+        # No refresh: the choice changes no other widget of the card.
+        self._edit(self._spec(cid).evolve(unit_axes=by_label.get(label, label)))
 
     def set_show_rpm(self, cid: str, on: bool) -> None:
         spec = self._spec(cid)
@@ -479,8 +476,9 @@ class ChartsTab:
 
     def _build_row(self, spec, roles, eus, index: int = 0) -> None:
         """One card for each pane: the type, the name and remove in the header;
-        below, panes for the channels, the unit, the mode and the options."""
+        below, panes for the channels, the units and the options."""
         cid = spec.chart_id
+        views = self.collector.record_views()
         with dpg.child_window(border=True, width=-1, auto_resize_y=True,
                               tag=ui.charts_row(cid, 'row')) as card:
             dpg.bind_item_theme(card, gui_cards.card_theme(index))
@@ -498,7 +496,7 @@ class ChartsTab:
             dpg.add_separator()
             with dpg.table(header_row=True, policy=dpg.mvTable_SizingStretchProp,
                            borders_innerV=True, pad_outerX=False):
-                for label, weight in zip(('Channels', 'Unit', 'Mode', 'Options'),
+                for label, weight in zip(('Channels', 'Units', 'Options'),
                                          _CARD_COLUMN_WEIGHTS):
                     dpg.add_table_column(label=label, init_width_or_weight=weight)
                 with dpg.table_row():
@@ -506,37 +504,35 @@ class ChartsTab:
                         if spec.chart_type == 'orbit':
                             self._build_orbit_selectors(spec, roles)
                         else:
-                            self._build_channel_checks(spec, roles, eus)
+                            self._build_channel_checks(spec, roles, eus, views)
                     with dpg.group():
-                        self._build_unit(spec, roles, eus)
-                    with dpg.group():
-                        self._build_mode(spec)
+                        self._build_units(spec, roles, eus, views)
                     with dpg.group():
                         self._build_options(spec)
 
-    def _build_unit(self, spec, roles, eus) -> None:
+    def _build_units(self, spec, roles, eus, views) -> None:
+        """The units of the checked channels: each channel sets its own."""
         cid = spec.chart_id
-        if rev80_charts.has_unit(spec.chart_type):
-            dpg.add_combo(rev80_charts.unit_choices(spec, roles, eus),
-                          default_value=spec.unit, tag=ui.charts_row(cid, 'unit'),
-                          width=_UNIT_W, callback=lambda s, a: self.set_unit(cid, a))
+        if not rev80_charts.has_unit(spec.chart_type):
+            t = dpg.add_text("Record unit", tag=ui.charts_row(cid, 'unit'), color=_c('MUTED'))
+            self.host._tooltip(t, "Each card shows its channel in the channel's record "
+                                  "unit and mode (Channels tab), so channels with "
+                                  "different units can share a summary.")
             return
-        t = dpg.add_text("Record unit", tag=ui.charts_row(cid, 'unit'), color=_c('MUTED'))
-        self.host._tooltip(t, "Each card shows its channel in the channel's record "
-                              "unit and mode (Channels tab), so channels with "
-                              "different units can share a summary.")
+        groups, _ = rev80_charts.unit_groups(spec, roles, eus, views)
+        labels = list(dict.fromkeys(rev80_charts.unit_label(v) for v, _ in groups))
+        with dpg.group(tag=ui.charts_row(cid, 'unit')):
+            for label in labels or ['-']:
+                dpg.add_text(label, color=_c('ON_SURFACE') if labels else _c('MUTED'))
+        self.host._tooltip(
+            ui.charts_row(cid, 'unit'),
+            "Each channel shows in its record unit and mode (Channels tab). "
+            + ("An envelope shows the sensor quantity, in the channel's mode. "
+               if spec.chart_type == 'envelope' else '')
+            + ("A chart holds at most two units." if spec.chart_type in
+               rev80_charts.SHARED_AXIS_CHART_TYPES else ''))
 
-    def _build_mode(self, spec) -> None:
-        cid = spec.chart_id
-        modes = rev80_charts.mode_choices(spec)
-        if not modes:
-            dpg.add_text("-", color=_c('MUTED'))
-            return
-        dpg.add_combo(modes, default_value=spec.amplitude_mode or modes[0],
-                      tag=ui.charts_row(cid, 'mode'), width=_MODE_W,
-                      callback=lambda s, a: self.set_mode(cid, a))
-
-    def _build_channel_checks(self, spec, roles, eus) -> None:
+    def _build_channel_checks(self, spec, roles, eus, views) -> None:
         """One checkbox for each channel, `_CHANNELS_PER_LINE` to a line."""
         shown = rev80_charts.vibration_channels_of(roles)
         absent = [ch for ch in spec.channels if ch not in roles]
@@ -544,11 +540,11 @@ class ChartsTab:
         for start in range(0, len(chans), _CHANNELS_PER_LINE):
             with dpg.group(horizontal=True):
                 for ch in chans[start:start + _CHANNELS_PER_LINE]:
-                    self._build_channel_check(spec, ch, roles, eus)
+                    self._build_channel_check(spec, ch, roles, eus, views)
         if not chans:
             dpg.add_text("No vibration channel", color=_c('YELLOW'))
 
-    def _build_channel_check(self, spec, ch, roles, eus) -> None:
+    def _build_channel_check(self, spec, ch, roles, eus, views) -> None:
         cid = spec.chart_id
         tag = ui.charts_row_ch(cid, ch)
         name = self.collector.config.name_for(ch)
@@ -558,7 +554,7 @@ class ChartsTab:
                              user_data=ch)
             self.host._tooltip(tag, "Not in the data now. The chart keeps it.")
             return
-        ok, why = rev80_charts.channel_selectable(spec, ch, roles, eus)
+        ok, why = rev80_charts.channel_selectable(spec, ch, roles, eus, views)
         checked = ch in spec.channels
         # A checked channel stays enabled, so it can be unchecked.
         dpg.add_checkbox(label=name, tag=tag, default_value=checked, enabled=ok or checked,
@@ -587,8 +583,21 @@ class ChartsTab:
         dpg.add_button(label="Swap", tag=ui.charts_row(cid, 'swap'),
                        callback=lambda: self.swap_orbit(cid))
 
+    def _build_unit_axes(self, spec) -> None:
+        """How the chart shows a second unit: subplots or a second y axis."""
+        cid = spec.chart_id
+        dpg.add_combo(list(rev80_charts.UNIT_AXES_LABELS.values()), width=_UNIT_AXES_W,
+                      default_value=rev80_charts.UNIT_AXES_LABELS[spec.unit_axes],
+                      tag=ui.charts_row(cid, 'axes'),
+                      callback=lambda s, a: self.set_unit_axes(cid, a))
+        self.host._tooltip(ui.charts_row(cid, 'axes'),
+                           "Two units: two subplots of equal height with one "
+                           "x axis, or a second y axis on the right.")
+
     def _build_options(self, spec) -> None:
         cid = spec.chart_id
+        if spec.chart_type in rev80_charts.SHARED_AXIS_CHART_TYPES:
+            self._build_unit_axes(spec)
         if spec.chart_type == 'trend':
             tachs = self._tach_channels()
             dpg.add_checkbox(label="Shaft speed", default_value=spec.show_rpm,
@@ -625,7 +634,7 @@ class ChartsTab:
                                   callback=lambda s, a: self.set_n_averages(cid, a))
                 dpg.add_text(self._window_text(n), tag=ui.charts_row(cid, 'window'),
                              color=_c('MUTED'))
-        else:
+        elif spec.chart_type not in rev80_charts.SHARED_AXIS_CHART_TYPES:
             dpg.add_text("-", color=_c('MUTED'))
 
     # ------------------------------------------------------------------

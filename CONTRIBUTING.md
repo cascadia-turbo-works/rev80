@@ -269,12 +269,16 @@ DataCollector.receive_data()
   the tick.
 - The record results (the channel's target unit and mode, never averaged)
   go to the monitor and set the overflow warnings.
-- **The charts** (`gui_charts.ChartsView.render(snapshot)`): each chart asks
-  for its own view, `result_view(snapshot, ch, chart unit, chart mode,
+- **The charts** (`gui_charts.ChartsView.render(snapshot)`): each series
+  is the record view of its channel, `result_view(snapshot, ch, None, None,
   n_averages)`, with N = the chart's `n_averages` clamped to `cache_frames`
-  when the chart averages, else 1. A summary card asks for the record view
-  of its channel (`unit=None`), so with averaging off it is the record
-  result. Only the panes on screen are drawn and computed; a pane on no
+  when the chart averages, else 1. An envelope series is the sensor
+  quantity in the channel's mode (`charts.series_view()`). A summary card
+  asks for the same record view, so with averaging off it is the record
+  result. `charts.unit_groups()` puts the channels of a chart into at most
+  two units (unit and mode); a channel of a third unit gets an empty
+  series. Two units are two subplots (`dpg.subplots`, linked x) or a
+  second y axis, by `ChartSpec.unit_axes`. Only the panes on screen are drawn and computed; a pane on no
   page has no widgets. A tab change draws the panes of the new page at once
   from the last snapshot (`render(snapshot, force=page_id)`), because
   dearpygui reports a new tab's frame visible only after it draws it. The
@@ -2093,7 +2097,8 @@ the dearpygui item updates, not the drawing.
 | Six charts: the above, a second spectrum (g 0-P), an envelope, an orbit | 23.2 to 23.8 (23.8 to 25.0) | 23.3 (27.1) |
 
 - A chart unit that is not the record unit costs one more view for each
-  channel: about 4 ms at 8 channels.
+  channel: about 4 ms at 8 channels. Charts now show the record view
+  only, so the faster row applies.
 - A second spectrum chart cost its cards: about 3 ms at 8 channels. Since
   the summary pane, a spectrum has no cards.
 - Before the pool pushed only changes, the six-chart case was 26.0 to

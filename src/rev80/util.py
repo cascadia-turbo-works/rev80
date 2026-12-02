@@ -634,17 +634,20 @@ class UI_Elements:
         return f'SUMMARY_{cid}_GRID'
 
     @staticmethod
-    def chart_plot(cid: str) -> str:
-        return f'CHART_{cid}_PLOT'
+    def chart_plot(cid: str, sub: int = 0) -> str:
+        """The plot of a chart; `sub` 1 is the second subplot of a chart with two units."""
+        return f'CHART_{cid}_PLOT' + (f'{sub}' if sub else '')
 
     @staticmethod
     def chart_axis(cid: str, axis: str) -> str:
-        """axis: 'x', 'y' or 'y2'."""
+        """axis: 'x' and 'y' (the first unit), 'yb' (the second unit: a
+        second y axis or the second subplot), 'xb' (the x axis of the second
+        subplot) or 'y2' (shaft speed)."""
         return f'CHART_{cid}_AX_{axis.upper()}'
 
     @staticmethod
-    def chart_legend(cid: str) -> str:
-        return f'CHART_{cid}_LEGEND'
+    def chart_legend(cid: str, sub: int = 0) -> str:
+        return f'CHART_{cid}_LEGEND' + (f'{sub}' if sub else '')
 
     @staticmethod
     def chart_note(cid: str) -> str:
@@ -671,14 +674,14 @@ class UI_Elements:
         return f'CHART_{cid}_ONE_X_CH{ch}'
 
     @staticmethod
-    def chart_cursor(cid: str) -> str:
-        """The browse cursor on a trend chart."""
-        return f'CHART_{cid}_CURSOR'
+    def chart_cursor(cid: str, sub: int = 0) -> str:
+        """The browse cursor on a trend chart, one for each subplot."""
+        return f'CHART_{cid}_CURSOR' + (f'{sub}' if sub else '')
 
     @staticmethod
-    def chart_bursts(cid: str) -> str:
-        """The burst-time lines on a trend chart."""
-        return f'CHART_{cid}_BURSTS'
+    def chart_bursts(cid: str, sub: int = 0) -> str:
+        """The burst-time lines on a trend chart, one for each subplot."""
+        return f'CHART_{cid}_BURSTS' + (f'{sub}' if sub else '')
 
     @staticmethod
     def chart_env(cid: str, part: str) -> str:

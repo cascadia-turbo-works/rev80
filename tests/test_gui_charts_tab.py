@@ -1,7 +1,8 @@
 """The Charts tab of the configuration dialog (gui_charts_tab.ChartsTab).
 
-Rows from the working copy; add, remove and Orbit swap; a channel that cannot
-show the chart unit is disabled; an absent channel stays checked; with live
+Rows from the working copy; add, remove and Orbit swap; the units of the
+checked channels and the two-unit choice; a channel of a third unit is
+disabled; an absent channel stays checked; with live
 data Close saves charts.yaml, with a file on screen it does not. The tests
 make a dearpygui context, never a viewport.
 """
@@ -35,10 +36,9 @@ class _Host:
 
 def _layout():
     return ChartSet((
-        ChartSpec('c1', 'waveform', 'Waveform', channels=(0, 1), unit='g'),
-        ChartSpec('c2', 'spectrum', 'Spectrum', channels=(0,), unit='g',
-                  amplitude_mode='0-P'),
-        ChartSpec('c3', 'orbit', 'Orbit', channels=(0, 1), unit='mV'),
+        ChartSpec('c1', 'waveform', 'Waveform', channels=(0, 1)),
+        ChartSpec('c2', 'spectrum', 'Spectrum', channels=(0,)),
+        ChartSpec('c3', 'orbit', 'Orbit', channels=(0, 1)),
     ))
 
 
@@ -81,12 +81,16 @@ def _row_ids(t):
 # Rows
 # ---------------------------------------------------------------------------
 
-def test_one_row_for_each_chart(tab):
+def _units_text(cid):
+    return [dpg.get_value(t) for t in dpg.get_item_children(ui.charts_row(cid, 'unit'), 1)]
+
+
+def test_one_row_for_each_chart_with_the_units_of_its_channels(tab):
     assert _row_ids(tab) == ['c1', 'c2', 'c3']
-    assert dpg.get_value(ui.charts_row('c2', 'unit')) == 'g'
-    assert dpg.get_value(ui.charts_row('c2', 'mode')) == '0-P'
-    assert dpg.get_value(ui.charts_row('c1', 'unit')) == 'g'
-    assert not dpg.does_item_exist(ui.charts_row('c1', 'mode'))      # a waveform has no mode
+    assert _units_text('c2') == ['g 0-P']
+    assert _units_text('c1') == ['g', 'mV']                     # a waveform has no mode
+    assert dpg.get_value(ui.charts_row('c1', 'axes')) == 'Subplots'
+    assert not dpg.does_item_exist(ui.charts_row('c3', 'axes'))  # an orbit: one per axis
 
 
 def test_a_tachometer_is_never_a_channel_checkbox(tab):
@@ -94,12 +98,18 @@ def test_a_tachometer_is_never_a_channel_checkbox(tab):
     assert dpg.does_item_exist(ui.charts_row_ch('c1', 0))
 
 
-def test_a_channel_that_cannot_show_the_unit_is_disabled(tab):
-    # c2 is in g; channel 1 has no sensor and is not checked.
-    tag = ui.charts_row_ch('c2', 1)
+def test_a_channel_of_a_third_unit_is_disabled(tab):
+    dc = tab.collector
+    dc.config.enabled_channels = [0, 1, 2, 3]
+    dc.set_scope_sensor(3, ScopeSensor(name='prox', engineering_units='mm', sensitivity=8.0))
+    tab.refresh()
+    # c1 shows g (ch0) and mV (ch1); mm would be a third unit.
+    tag = ui.charts_row_ch('c1', 3)
     assert dpg.get_item_configuration(tag)['enabled'] is False
     assert dpg.get_value(tag) is False
-    # c1 has channel 1 checked: it stays enabled, so it can be unchecked.
+    # c2 has one unit: mm is the second, so ch3 can be checked.
+    assert dpg.get_item_configuration(ui.charts_row_ch('c2', 3))['enabled'] is True
+    # Checked channels stay enabled, so they can be unchecked.
     assert dpg.get_item_configuration(ui.charts_row_ch('c1', 1))['enabled'] is True
 
 
@@ -135,13 +145,12 @@ def test_orbit_swap(tab):
     assert dpg.get_value(ui.charts_row('c3', 'orbit0')) == tab.collector.config.name_for(1)
 
 
-def test_channel_toggle_and_unit_change(tab):
+def test_channel_toggle_and_the_two_unit_choice(tab):
     tab.set_channel('c2', 0, False)
     assert tab.working.chart('c2').channels == ()
-    tab.set_unit('c2', 'in/s')
-    tab.set_mode('c2', 'RMS')
-    spec = tab.working.chart('c2')
-    assert (spec.unit, spec.amplitude_mode) == ('in/s', 'RMS')
+    tab.set_unit_axes('c1', 'Second y axis')
+    assert tab.working.chart('c1').unit_axes == 'second axis'
+    assert tab.edited
 
 
 def test_n_averages_is_clamped_to_the_cache(tab):
@@ -388,17 +397,9 @@ def test_eight_channels_reflow_into_lines_of_four(tab):
     assert lines[0] != lines[4]
 
 
-def test_unit_and_mode_are_two_lists(tab):
-    units = dpg.get_item_configuration(ui.charts_row('c2', 'unit'))['items']
-    modes = dpg.get_item_configuration(ui.charts_row('c2', 'mode'))['items']
-    assert 'g' in units and not any(' ' in u for u in units)
-    assert modes == list(charts.AMPLITUDE_MODES)
-
-
-def test_a_mode_change_keeps_the_unit(tab):
-    tab.set_mode('c2', 'P-P')
-    assert (tab.working.chart('c2').unit, tab.working.chart('c2').amplitude_mode) == ('g', 'P-P')
-    assert tab.edited
+def test_the_two_unit_combo_offers_both_choices(tab):
+    items = dpg.get_item_configuration(ui.charts_row('c2', 'axes'))['items']
+    assert items == list(charts.UNIT_AXES_LABELS.values())
 
 
 def test_the_pane_type_is_in_the_card_header(tab):

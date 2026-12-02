@@ -29,10 +29,8 @@ FRAME_S = 0.5
 
 def _layout():
     return ChartSet((
-        ChartSpec('c1', 'spectrum', 'Velocity', channels=(0,), unit='in/s',
-                  amplitude_mode='RMS', averaging=True, n_averages=4),
-        ChartSpec('c5', 'trend', 'Accel trend', channels=(0,), unit='g',
-                  amplitude_mode='0-P', show_rpm=True, tach_channel=1),
+        ChartSpec('c1', 'spectrum', 'Velocity', channels=(0,), averaging=True, n_averages=4),
+        ChartSpec('c5', 'trend', 'Accel trend', channels=(0,), show_rpm=True, tach_channel=1),
     ))
 
 
@@ -163,10 +161,7 @@ def test_no_or_a_bad_layout_gives_the_default_and_a_warning(measurement, stored,
     dc = vc.DataCollector()
     with caplog.at_level(logging.WARNING):
         dc.load_data(measurement)
-    # The record view of the file's channel 0: its sensor's EU (g), not mV.
-    # The load runs before a front end assigns the file's sensors.
-    assert dc.chart_set == charts.default_layout([0], lambda ch: ('g', '0-P'))
-    assert [c.unit for c in dc.chart_set.charts] == ['g', 'g', '']
+    assert dc.chart_set == charts.default_layout([0])
     assert 'chart layout' in caplog.text
 
 
@@ -187,7 +182,7 @@ def test_headless_takes_charts_yaml(monkeypatch, tmp_path):
     monkeypatch.setattr(cfg_mod.sys, 'platform', 'linux')
     dc = _live()
     dc.chart_set = None
-    default = charts.default_layout(dc.config.vibration_channels, dc.default_view_of)
+    default = charts.default_layout(dc.config.vibration_channels)
     assert _chart_set_for(dc) == default
     cfg_mod.ensure_config_dir()
     charts.save_chart_set(cfg_mod.charts_config_path(), _layout())

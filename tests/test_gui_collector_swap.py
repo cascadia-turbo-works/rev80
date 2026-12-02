@@ -241,8 +241,7 @@ def test_connect_after_a_file_load_uses_charts_yaml_not_the_file_layout(app, tmp
     assert app.collector.chart_set is None         # no charts.yaml: the default
     app.collector.disconnect_sensor()
 
-    live = ChartSet((ChartSpec('c7', 'spectrum', 'Live', channels=(0,), unit='mV',
-                               amplitude_mode='RMS'),))
+    live = ChartSet((ChartSpec('c7', 'spectrum', 'Live', channels=(0,)),))
     cfg_mod.ensure_config_dir()
     charts.save_chart_set(cfg_mod.charts_config_path(), live)
     assert app._on_load_file(path)
@@ -266,7 +265,7 @@ def test_connect_moves_the_old_chart_settings_to_charts_yaml(app):
     cfg_mod.save_acquisition_config(data)
     assert app._connect_device(rev80.VibeSensor.simulated())
     layout = app.collector.chart_set
-    assert [c.chart_type for c in layout.charts] == ['waveform', 'spectrum', 'summary', 'envelope']
+    assert [c.chart_type for c in layout.charts] == ['waveform', 'spectrum', 'trend', 'envelope']
     assert layout.charts[1].n_averages == 6
     assert cfg_mod.charts_config_path().exists()
     assert 'envelope_enabled' not in cfg_mod.load_acquisition_config()['acquisition']

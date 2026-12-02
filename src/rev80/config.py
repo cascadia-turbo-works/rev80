@@ -270,11 +270,10 @@ def save_acquisition_config(data: dict[str, Any]) -> None:
 LEGACY_CHART_KEYS = ('averaging_enabled', 'n_averages', 'envelope_enabled')
 
 
-def migrate_chart_settings(default_layout, envelope_unit: str):
+def migrate_chart_settings(default_layout):
     """Move the pre-Charts-tab settings of acquisition.yaml to charts.yaml, once.
 
-    `default_layout()` gives the default layout of the device's channels;
-    `envelope_unit` is the sensor EU of its first vibration channel. Call it
+    `default_layout()` gives the default layout of the device's channels. Call it
     after the device channels are restored, and before anything saves the
     acquisition block. Returns the new layout, or None when no layout was
     written.
@@ -305,7 +304,7 @@ def migrate_chart_settings(default_layout, envelope_unit: str):
     layout = None
     if (envelope or averaging) and not charts_config_path().exists():
         layout = charts.legacy_layout(
-            default_layout(), envelope_enabled=envelope, envelope_unit=envelope_unit,
+            default_layout(), envelope_enabled=envelope,
             averaging_enabled=averaging,
             n_averages=int(legacy.get('n_averages', charts.DEFAULT_N_AVERAGES)))
         charts.save_chart_set(charts_config_path(), layout)

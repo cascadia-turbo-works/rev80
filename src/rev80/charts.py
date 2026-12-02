@@ -1,9 +1,12 @@
-"""The chart layout: which channels show on which chart, in which unit.
+"""The chart layout: which channels show on which chart, and how.
 
-The chart sets the unit and amplitude mode of every series on it. The
-record unit of a channel (Channels tab) sets only what is stored. This
-module holds plain data and pure checks: no dearpygui import, so the
-converter for 0.x files and headless can use it.
+The channel sets the unit and amplitude mode of its series: its record unit
+and mode (Channels tab), on every chart. An envelope chart shows the sensor
+quantity (no integration) in the channel's mode. A chart holds at most
+`MAX_CHART_UNITS` units; it shows two as subplots with a shared x axis or
+on a second y axis (`ChartSpec.unit_axes`). This module holds plain data
+and pure checks: no dearpygui import, so the converter for 0.x files and
+headless can use it.
 
 The layout is stored in `charts.yaml` (live data) and in each data file
 (`/metadata` attribute `chart_layout_json`). Both hold `ChartSet.to_dict()`.
@@ -24,7 +27,7 @@ from typing import Callable, Iterable, Mapping
 
 import yaml
 
-from rev80.util import AMPLITUDE_MODES, EU_OPTIONS, integration_steps
+from rev80.util import EU_OPTIONS, integration_steps
 
 log = logging.getLogger(__name__)
 
@@ -37,16 +40,26 @@ CHART_TYPE_LABELS = {
     'orbit':    'Orbit',
     'summary':  'Summary',
 }
-#: Pane types with no unit and no mode. A summary card shows its channel in
-#: that channel's record unit and mode: no axis is shared, so units can mix.
+#: Pane types with no axis. A summary card shows its channel in that
+#: channel's record unit and mode: no axis is shared, so units can mix.
 UNITLESS_CHART_TYPES = frozenset({'summary'})
-#: Chart types that have an amplitude mode. A waveform and an orbit show
+#: Chart types that show the amplitude mode. A waveform and an orbit show
 #: the signal itself.
 MODE_CHART_TYPES = frozenset({'spectrum', 'trend', 'envelope'})
-#: Every unit a chart can have, in the order of the unit combos.
+#: Chart types whose channels share an axis, and so the unit limit. An
+#: orbit has one channel on each axis.
+SHARED_AXIS_CHART_TYPES = frozenset({'waveform', 'trend', 'spectrum', 'envelope'})
+#: Every unit a channel can have, in the order of the unit combos.
 UNITS = tuple(EU_OPTIONS)
 #: The most integration or differentiation steps from the sensor EU.
 MAX_INTEGRATION_STEPS = 2
+#: The most units (unit and mode) on one chart: one for each y axis or subplot.
+MAX_CHART_UNITS = 2
+#: How a chart shows its second unit: 'subplots' (equal heights, one shared
+#: x axis) or 'second axis' (a second y axis on the one plot).
+UNIT_AXES = ('subplots', 'second axis')
+UNIT_AXES_LABELS = {'subplots': 'Subplots', 'second axis': 'Second y axis'}
+DEFAULT_UNIT_AXES = 'subplots'
 LAYOUT_VERSION = 2
 DEFAULT_N_AVERAGES = 8
 
@@ -82,9 +95,8 @@ class ChartSpec:
     chart_type: str
     name: str
     channels: tuple = ()          # display order; orbit: (x, y)
-    unit: str = 'mV'              # the unit of every series on the chart
-    amplitude_mode: str = ''      # spectrum, trend, envelope; '' for waveform and orbit
-    show_rpm: bool = False        # trend: shaft speed on a second y axis
+    unit_axes: str = DEFAULT_UNIT_AXES   # two units: 'subplots' or 'second axis'
+    show_rpm: bool = False        # trend: shaft speed on its own y axis
     tach_channel: int | None = None
     averaging: bool = False       # spectrum
     n_averages: int = DEFAULT_N_AVERAGES   # spectrum; clamped to the cache at use
@@ -92,6 +104,8 @@ class ChartSpec:
     def __post_init__(self):
         object.__setattr__(self, 'channels', tuple(int(c) for c in self.channels))
         object.__setattr__(self, 'n_averages', max(1, int(self.n_averages)))
+        if self.unit_axes not in UNIT_AXES:
+            raise ValueError(f'unknown unit_axes {self.unit_axes!r}')
 
     def evolve(self, **changes) -> 'ChartSpec':
         """A copy with `changes`."""
@@ -104,7 +118,11 @@ class ChartSpec:
 
     @classmethod
     def from_dict(cls, d: Mapping) -> 'ChartSpec':
-        """Raises ValueError or TypeError for an entry that is not a chart."""
+        """Raises ValueError or TypeError for an entry that is not a chart.
+
+        The keys `unit` and `amplitude_mode` of earlier builds are ignored:
+        the channel sets both now. An unknown `unit_axes` gives the default.
+        """
         if not isinstance(d, Mapping):
             raise TypeError('not a mapping')
         chart_type = RENAMED_CHART_TYPES.get(d.get('chart_type'), d.get('chart_type'))
@@ -117,14 +135,17 @@ class ChartSpec:
         if not isinstance(channels, (list, tuple)):
             raise TypeError('channels is not a list')
         tach = d.get('tach_channel')
-        unitless = chart_type in UNITLESS_CHART_TYPES
+        unit_axes = d.get('unit_axes', DEFAULT_UNIT_AXES)
+        if unit_axes not in UNIT_AXES:
+            log.warning('Chart %r: unknown unit_axes %r; %r is used',
+                        chart_id, unit_axes, DEFAULT_UNIT_AXES)
+            unit_axes = DEFAULT_UNIT_AXES
         return cls(
             chart_id=chart_id,
             chart_type=chart_type,
             name=str(d.get('name') or CHART_TYPE_LABELS[chart_type]),
             channels=tuple(int(c) for c in channels),
-            unit='' if unitless else str(d.get('unit') or 'mV'),
-            amplitude_mode='' if unitless else str(d.get('amplitude_mode') or ''),
+            unit_axes=unit_axes,
             show_rpm=bool(d.get('show_rpm', False)),
             tach_channel=None if tach is None else int(tach),
             averaging=bool(d.get('averaging', False)),
@@ -401,7 +422,7 @@ def migrated_layout(cs: ChartSet) -> ChartSet:
         pid = f'p{len(pages) + 1}'
         if spec.chart_type == 'spectrum':
             summary = ChartSpec(_new_id('c', (c.chart_id for c in charts)), 'summary',
-                                f'{spec.name} summary', spec.channels, '', '',
+                                f'{spec.name} summary', spec.channels,
                                 averaging=spec.averaging, n_averages=spec.n_averages)
             charts.append(summary)
             pages.append(PageSpec(pid, spec.name, 'main + side 3:1',
@@ -447,36 +468,112 @@ def unreachable_reason(sensor_eu: str | None, unit: str, chart_type: str = 'spec
     return f'more than two integration steps from {sensor_eu}'
 
 
-def allowed_units(chart_type: str, sensor_eus: Iterable[str | None]) -> list[str]:
-    """The units that every one of the checked channels can show, in combo order."""
-    eus = list(sensor_eus)
-    return [u for u in UNITS if all(unit_reachable(eu, u, chart_type) for eu in eus)]
-
-
-def modes_for(chart_type: str) -> tuple:
-    return tuple(AMPLITUDE_MODES) if chart_type in MODE_CHART_TYPES else ('',)
-
-
 def has_unit(chart_type: str) -> bool:
-    """False for a pane with no unit (a summary): each channel uses its record unit."""
+    """False for a pane with no axis (a summary)."""
     return chart_type not in UNITLESS_CHART_TYPES
 
 
+def series_view(chart_type: str, sensor_eu: str | None,
+                record: tuple[str, str]) -> tuple[str, str]:
+    """(unit, mode) of a channel's series on a chart of `chart_type`.
+
+    The channel's record view (`record_view()`). An envelope chart shows
+    the sensor quantity, so its unit is the sensor EU ('mV' with no sensor).
+    The mode is '' for a type that does not show one (waveform, orbit).
+    """
+    unit, mode = record
+    if chart_type == 'envelope':
+        unit = sensor_eu or 'mV'
+    return unit, (mode if chart_type in MODE_CHART_TYPES else '')
+
+
+def unit_label(view: tuple[str, str]) -> str:
+    """'mm/s RMS', or 'mm/s' with no mode."""
+    return ' '.join(p for p in view if p)
+
+
+def _views_of(spec: ChartSpec, chans: Iterable[int], sensor_eus: Mapping[int, str | None],
+              record_views: Mapping[int, tuple[str, str]]) -> dict:
+    return {ch: series_view(spec.chart_type, sensor_eus.get(ch), record_views[ch])
+            for ch in chans if ch in record_views}
+
+
+def _reach_reason(spec: ChartSpec, ch: int, view: tuple[str, str],
+                  sensor_eus: Mapping[int, str | None]) -> str:
+    """Why the channel cannot show its own view on `spec`; '' when it can."""
+    eu = sensor_eus.get(ch)
+    if unit_reachable(eu, view[0], spec.chart_type):
+        return ''
+    return unreachable_reason(eu, view[0], spec.chart_type)
+
+
+def unit_groups(spec: ChartSpec, roles: Mapping[int, str],
+                sensor_eus: Mapping[int, str | None],
+                record_views: Mapping[int, tuple[str, str]]) -> tuple[list, dict]:
+    """([(view, [ch, ...]), ...], {ch: reason}) of a chart's series channels.
+
+    One group for each (unit, mode), at most `MAX_CHART_UNITS`, in the order
+    of the checked channels. The second dict holds the checked, present
+    vibration channels that get no data: a channel that cannot reach its
+    unit, or one of a further unit (a channel's unit can change after it is
+    checked). An absent or tachometer channel is in neither. A summary or
+    an orbit has no shared axis: one group for each channel and no limit.
+    """
+    groups: dict[tuple, list[int]] = {}
+    excluded: dict[int, str] = {}
+    chans = [ch for ch in dict.fromkeys(spec.channels)
+             if ch in roles and roles[ch] != 'tachometer']
+    views = _views_of(spec, chans, sensor_eus, record_views)
+    for ch in chans:
+        view = views.get(ch)
+        if view is None:
+            continue
+        why = _reach_reason(spec, ch, view, sensor_eus)
+        if why:
+            excluded[ch] = why
+            continue
+        shared = spec.chart_type in SHARED_AXIS_CHART_TYPES
+        if shared and view not in groups and len(groups) >= MAX_CHART_UNITS:
+            excluded[ch] = (f'a third unit ({unit_label(view)}); the chart has '
+                            + ' and '.join(unit_label(v) for v in groups))
+            continue
+        groups.setdefault(view if shared else (view, ch), []).append(ch)
+    out = [((k if spec.chart_type in SHARED_AXIS_CHART_TYPES else k[0]), v)
+           for k, v in groups.items()]
+    return out, excluded
+
+
 def channel_selectable(spec: ChartSpec, ch: int, roles: Mapping[int, str],
-                       sensor_eus: Mapping[int, str | None]) -> tuple[bool, str]:
-    """Can `ch` be checked on `spec`? (ok, reason)."""
+                       sensor_eus: Mapping[int, str | None],
+                       record_views: Mapping[int, tuple[str, str]]) -> tuple[bool, str]:
+    """Can `ch` be checked on `spec`? (ok, reason).
+
+    No tachometer; a channel that can show its own unit; on a chart with a
+    shared axis, not a third unit: the units of the other checked channels
+    count, so a checked channel can always be unchecked.
+    """
     if roles.get(ch) == 'tachometer':
         return False, 'a tachometer channel; use it as the shaft speed of a trend'
-    if not has_unit(spec.chart_type):
+    if not has_unit(spec.chart_type) or ch not in record_views:
         return True, ''
-    eu = sensor_eus.get(ch)
-    if not unit_reachable(eu, spec.unit, spec.chart_type):
-        return False, unreachable_reason(eu, spec.unit, spec.chart_type)
+    view = series_view(spec.chart_type, sensor_eus.get(ch), record_views[ch])
+    why = _reach_reason(spec, ch, view, sensor_eus)
+    if why:
+        return False, why
+    if spec.chart_type not in SHARED_AXIS_CHART_TYPES:
+        return True, ''
+    others = spec.evolve(channels=tuple(c for c in spec.channels if c != ch))
+    groups, _ = unit_groups(others, roles, sensor_eus, record_views)
+    units = [v for v, _ in groups]
+    if view not in units and len(units) >= MAX_CHART_UNITS:
+        return False, (f'{unit_label(view)} would be a third unit; the chart has '
+                       + ' and '.join(unit_label(v) for v in units))
     return True, ''
 
 
 def problems(spec: ChartSpec, roles: Mapping[int, str],
-             sensor_eus: Mapping[int, str | None]) -> list[str]:
+             sensor_eus: Mapping[int, str | None],
+             record_views: Mapping[int, tuple[str, str]]) -> list[str]:
     """What the chart cannot show, one line each, for its tab. Empty when all is well.
 
     A channel that is absent now stays on the chart: the line says so.
@@ -487,13 +584,14 @@ def problems(spec: ChartSpec, roles: Mapping[int, str],
     if spec.chart_type == 'orbit' and (len(spec.channels) != 2
                                    or spec.channels[0] == spec.channels[1]):
         out.append('Orbit needs two different channels')
+    _, excluded = unit_groups(spec, roles, sensor_eus, record_views)
     for ch in dict.fromkeys(spec.channels):
         if ch not in roles:
             out.append(f'ch{ch}: not present')
-            continue
-        ok, why = channel_selectable(spec, ch, roles, sensor_eus)
-        if not ok:
-            out.append(f'ch{ch}: {why}')
+        elif roles[ch] == 'tachometer':
+            out.append(f'ch{ch}: a tachometer channel; use it as the shaft speed of a trend')
+        elif ch in excluded:
+            out.append(f'ch{ch}: {excluded[ch]}')
     if spec.chart_type == 'trend' and spec.show_rpm and spec.tach_channel is not None:
         if roles.get(spec.tach_channel) != 'tachometer':
             out.append(f'ch{spec.tach_channel}: not a tachometer channel')
@@ -516,36 +614,31 @@ def record_view(sensor_eu: str | None, target_unit: str, amplitude_mode: str) ->
 
 
 DEFAULT_PAGE_PRESET = '3 stacked 1:2:1'
-DEFAULT_PAGE_NAME = 'Main'
+DEFAULT_PAGE_NAME = 'View 1'
 
 
-def default_layout(vibration_channels: Iterable[int],
-                   record_unit_of: Callable[[int], tuple[str, str]]) -> ChartSet:
-    """One page, 3 stacked 1:2:1: time waveform, spectrum, summary.
+def default_layout(vibration_channels: Iterable[int]) -> ChartSet:
+    """One page "View 1", 3 stacked 1:2:1: time waveform, spectrum, trend.
 
-    All vibration channels on each. Unit and mode of the two charts: the
-    record unit and mode of the first vibration channel (`record_unit_of(ch)`
-    gives them); 'mV' with no channel. The summary has no unit.
+    The owner's layout of 2026-12-02. All vibration channels on each; each
+    series in its channel's record unit and mode; two units on a second y
+    axis. A chart with a third unit shows the reason in the legend of that
+    channel. No summary pane: add one in the Charts tab.
     """
     channels = tuple(vibration_channels)
-    unit, mode = record_unit_of(channels[0]) if channels else ('mV', '0-P')
-    charts = (
-        ChartSpec('c1', 'waveform', CHART_TYPE_LABELS['waveform'], channels, unit, ''),
-        ChartSpec('c2', 'spectrum', CHART_TYPE_LABELS['spectrum'], channels, unit,
-                  mode or '0-P'),
-        ChartSpec('c3', 'summary', CHART_TYPE_LABELS['summary'], channels, '', ''),
-    )
+    charts = tuple(
+        ChartSpec(cid, kind, CHART_TYPE_LABELS[kind], channels, unit_axes='second axis')
+        for cid, kind in (('c1', 'waveform'), ('c2', 'spectrum'), ('c3', 'trend')))
     page = PageSpec('p1', DEFAULT_PAGE_NAME, DEFAULT_PAGE_PRESET, ('c1', 'c2', 'c3'))
     return ChartSet(charts, (page,))
 
 
-def legacy_layout(base: ChartSet, *, envelope_enabled: bool, envelope_unit: str,
+def legacy_layout(base: ChartSet, *, envelope_enabled: bool,
                   averaging_enabled: bool, n_averages: int) -> ChartSet:
     """`base` with the settings that came before the Charts tab.
 
     "Envelope analysis" on adds an envelope chart with the channels of the
-    first spectrum, in `envelope_unit` (the sensor EU) 0-P, on a page of its
-    own. "Average spectrum" on sets the averaging of every spectrum chart and
+    first spectrum, on a page of its own. "Average spectrum" on sets the averaging of every spectrum chart and
     every summary to `n_averages`.
     """
     cs = base
@@ -557,7 +650,7 @@ def legacy_layout(base: ChartSet, *, envelope_enabled: bool, envelope_unit: str,
         spectrum = next((c for c in cs.charts if c.chart_type == 'spectrum'), None)
         channels = spectrum.channels if spectrum is not None else ()
         name = CHART_TYPE_LABELS['envelope']
-        spec = ChartSpec(cs.new_chart_id(), 'envelope', name, channels, envelope_unit, '0-P')
+        spec = ChartSpec(cs.new_chart_id(), 'envelope', name, channels)
         cs = cs.with_new_page(name)
         cs = cs.with_new_chart(spec, cs.pages[-1].page_id)
     return cs
@@ -603,33 +696,6 @@ def vibration_channels_of(roles: Mapping[int, str]) -> list[int]:
     return sorted(ch for ch, role in roles.items() if role != 'tachometer')
 
 
-def unit_choices(spec: ChartSpec, roles: Mapping[int, str],
-                 sensor_eus: Mapping[int, str | None]) -> list[str]:
-    """The unit combo items of `spec`: units only, the mode is its own combo.
-
-    The units that every checked, present channel can show; with none
-    checked, those of every present vibration channel. The current unit
-    stays in the list, so the combo never changes it by itself.
-    """
-    if not has_unit(spec.chart_type):
-        return []
-    checked = [ch for ch in spec.channels if ch in roles and roles[ch] != 'tachometer']
-    eus = [sensor_eus.get(ch) for ch in (checked or vibration_channels_of(roles))]
-    if not eus:
-        units = list(UNITS)
-    else:
-        units = [u for u in UNITS
-                 if all(unit_reachable(eu, u, spec.chart_type) for eu in eus)]
-    if spec.unit not in units:
-        units.insert(0, spec.unit)
-    return units
-
-
-def mode_choices(spec: ChartSpec) -> list[str]:
-    """The amplitude-mode combo items of `spec`; empty for a type with no mode."""
-    return [m for m in modes_for(spec.chart_type) if m]
-
-
 def with_channel(spec: ChartSpec, ch: int, on: bool) -> ChartSpec:
     """`spec` with `ch` checked or not. Checked channels stay in channel order."""
     channels = set(spec.channels)
@@ -667,35 +733,27 @@ def _free_name(chart_set: ChartSet, base: str) -> str:
 
 def new_chart(chart_set: ChartSet, chart_type: str, roles: Mapping[int, str],
               sensor_eus: Mapping[int, str | None],
-              record_unit_of: Callable[[int], tuple[str, str]]) -> ChartSpec:
+              record_views: Mapping[int, tuple[str, str]]) -> ChartSpec:
     """A new chart of `chart_type` for the present channels, ready to edit.
 
-    Unit and mode: the record unit of the first vibration channel; for an
-    envelope chart, its sensor EU, 0-P. Channels: every vibration channel
-    that can show that unit; for an orbit, the first two. A trend gets the shaft
-    speed of the first tachometer channel, if there is one.
+    Channels: every vibration channel, in channel order, up to the unit
+    limit (the channels of a third unit are left unchecked); for an orbit,
+    the first two. A trend gets the shaft speed of the first tachometer
+    channel, if there is one.
     """
     if chart_type not in CHART_TYPES:
         raise ValueError(f'unknown chart type {chart_type!r}')
-    vib = vibration_channels_of(roles)
-    if chart_type == 'envelope':
-        eu = sensor_eus.get(vib[0]) if vib else None
-        unit, mode = (eu or 'mV'), '0-P'
-    elif not has_unit(chart_type):
-        unit, mode = '', ''
-    else:
-        unit, mode = record_unit_of(vib[0]) if vib else ('mV', '0-P')
-        mode = (mode or '0-P') if chart_type in MODE_CHART_TYPES else ''
-    channels = tuple(ch for ch in vib
-                     if not has_unit(chart_type)
-                     or unit_reachable(sensor_eus.get(ch), unit, chart_type))
+    spec = ChartSpec(chart_id=chart_set.new_chart_id(), chart_type=chart_type,
+                     name=_free_name(chart_set, CHART_TYPE_LABELS[chart_type]))
+    channels: list[int] = []
+    for ch in vibration_channels_of(roles):
+        trial = spec.evolve(channels=tuple(channels) + (ch,))
+        if not unit_groups(trial, roles, sensor_eus, record_views)[1].get(ch):
+            channels.append(ch)
     if chart_type == 'orbit':
         channels = channels[:2]
     tachs = sorted(ch for ch, role in roles.items() if role == 'tachometer')
     is_trend = chart_type == 'trend'
-    return ChartSpec(
-        chart_id=chart_set.new_chart_id(), chart_type=chart_type,
-        name=_free_name(chart_set, CHART_TYPE_LABELS[chart_type]),
-        channels=channels, unit=unit, amplitude_mode=mode,
-        show_rpm=is_trend and bool(tachs),
-        tach_channel=tachs[0] if is_trend and tachs else None)
+    return spec.evolve(channels=tuple(channels),
+                       show_rpm=is_trend and bool(tachs),
+                       tach_channel=tachs[0] if is_trend and tachs else None)

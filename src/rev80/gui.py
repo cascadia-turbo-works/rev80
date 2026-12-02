@@ -1514,8 +1514,7 @@ class GUI:
         Runs after the device channels are restored, so the layout has the
         device's channels.
         """
-        migrated = _cfg.migrate_chart_settings(self.collector.default_chart_layout,
-                                               self.collector.first_sensor_eu())
+        migrated = _cfg.migrate_chart_settings(self.collector.default_chart_layout)
         if migrated is not None:
             self.collector.chart_set = migrated
 

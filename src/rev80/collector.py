@@ -1652,16 +1652,14 @@ class DataCollector:
         return self.default_chart_layout()
 
     def default_chart_layout(self):
-        """One time waveform and one spectrum with every vibration channel,
-        in the record view of the first (`charts.default_layout`)."""
+        """A time waveform, a spectrum and a trend with every vibration
+        channel (`charts.default_layout`)."""
         from rev80 import charts
-        return charts.default_layout(self.config.vibration_channels, self.default_view_of)
+        return charts.default_layout(self.config.vibration_channels)
 
-    def first_sensor_eu(self) -> str:
-        """The sensor EU of the first vibration channel; 'mV' with no sensor."""
-        vib = self.config.vibration_channels
-        sensor = self.scope_sensors.get(vib[0]) if vib else None
-        return sensor.engineering_units if sensor is not None else 'mV'
+    def record_views(self) -> 'dict[int, tuple[str, str]]':
+        """{ch: (unit, mode)} of the record view of each enabled channel."""
+        return {ch: self.default_view_of(ch) for ch in self.config.enabled_channels}
 
     def default_view_of(self, ch: int) -> 'tuple[str, str]':
         """(unit, amplitude mode) of a channel's record view.
@@ -1673,20 +1671,6 @@ class DataCollector:
         sensor = self.scope_sensors.get(ch)
         return charts.record_view(sensor.engineering_units if sensor else None,
                                   self.config.target_unit_for(ch),
-                                  self.config.amplitude_mode_for(ch))
-
-    def _file_view_of(self, ch: int) -> 'tuple[str, str]':
-        """`default_view_of`, with the sensor stored in the loaded file.
-
-        For the default layout of a file with no valid stored layout: the
-        front end assigns the file's sensors only after the load, and with
-        no sensor every chart would be in mV.
-        """
-        from rev80 import charts
-        sensor = self.scope_sensors.get(ch)
-        eu = (sensor.engineering_units if sensor else
-              self._loaded_channel_sensor_configs.get(ch, {}).get('engineering_units'))
-        return charts.record_view(eu, self.config.target_unit_for(ch),
                                   self.config.amplitude_mode_for(ch))
 
     def _reachable(self, ch: int, unit: str) -> bool:
@@ -2197,8 +2181,7 @@ class DataCollector:
 
         if self._default_layout_pending:
             from rev80 import charts
-            self.chart_set = charts.default_layout(self.config.vibration_channels,
-                                                   self._file_view_of)
+            self.chart_set = charts.default_layout(self.config.vibration_channels)
             self._default_layout_pending = False
 
         self.init_trend_channels()

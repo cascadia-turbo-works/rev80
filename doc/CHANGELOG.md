@@ -11,6 +11,43 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### feat/chart-pages — R33: pages of panes (2026-12-02)
 
+#### Changed — the channel sets the unit, not the chart
+- **Each series is in its channel's record unit and mode** (Channels tab),
+  on every chart. A chart has no unit and no mode any more: one unit for
+  all series forced different sensor types (an accelerometer and a
+  proximity probe) to one unit. An envelope series is the sensor quantity
+  in the channel's mode.
+- **At most two units on a chart** (`charts.MAX_CHART_UNITS`). A unit
+  includes the amplitude mode on a spectrum, trend or envelope chart. The
+  Charts tab disables the checkbox of a channel of a third unit, with the
+  reason in its tooltip. A channel whose unit changes after it is checked
+  stays on the chart with an empty series and the reason in its legend
+  and the chart note.
+- **Two units: subplots or a second y axis** (`ChartSpec.unit_axes`,
+  `subplots` by default). Subplots are two plots of equal height with a
+  linked x axis; the trend cursor and burst lines are on both. With a
+  second y axis, a trend's shaft speed moves to a third y axis.
+- **Charts tab cards**: the Unit and Mode lists are gone. A Units pane
+  lists the units of the checked channels; **Two units** is in Options. A
+  new chart checks every vibration channel up to two units.
+- **Orbit**: each axis in its channel's unit; equal axis scales only when
+  both units are the same.
+- `charts.yaml` and the stored `chart_layout_json` keep layout version 2.
+  The keys `unit` and `amplitude_mode` of an earlier layout are ignored.
+  `charts.default_layout()`, `legacy_layout()`,
+  `config.migrate_chart_settings()` and `convert_0x` need no record view or
+  sensor unit now; `DataCollector.record_views()` gives the views of the
+  enabled channels.
+- **New default layout, also for `convert-0x`**: one page "View 1",
+  3 stacked 1:2:1: time waveform, spectrum, trend, every vibration channel,
+  two units on a second y axis. It is the owner's layout from a saved
+  measurement (2026-12-02). It has no summary pane; add one in the Charts
+  tab. Files with a stored layout and an existing `charts.yaml` do not
+  change.
+- **GUI time**: a chart in a unit that was not the record unit cost one
+  more view for each channel, about 4 ms at 8 channels (CONTRIBUTING.md,
+  "E19. GUI render cost"). That case no longer exists. Not measured again.
+
 #### Added
 - **Chart layout version 2: pages and a summary pane type** (`rev80.charts`).
   A page is a preset (`single plot`, `2 side by side`, `main + side 3:1`,
