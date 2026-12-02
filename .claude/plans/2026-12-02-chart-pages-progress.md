@@ -17,7 +17,7 @@ Branch: `feat/chart-pages` (not created yet), from `feat/plot-setup`.
 | Date | Decisions |
 |---|---|
 | 2026-12-02 | D1 to D9 (plan section 2) |
-| 2026-12-02 | D10 default layout one page 3 stacked 1:2:1; D11 cards in each channel's record unit; D12 card grid reflows to the measured width. D13 no spectrum peak markers; peak count on the summary pane. Open: Q4 (threshold stays global, proposed) |
+| 2026-12-02 | D10 default layout one page 3 stacked 1:2:1; D11 cards in each channel's record unit; D12 card grid reflows to the measured width. D13 no spectrum peak markers; D14 one peak threshold and one peak count, acquisition settings. D13 and D14 done on `feat/plot-setup` (not committed yet). No question open |
 
 ## Measurements
 
