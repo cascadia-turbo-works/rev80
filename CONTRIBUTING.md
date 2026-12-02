@@ -2090,7 +2090,7 @@ the dearpygui item updates, not the drawing.
 | Before the charts: Spectrum, Trend, Time Series, all drawn | 18.2 to 18.7 (19.0 to 20.2) | 18.1 (22.1) |
 | Waveform, spectrum, trend; chart unit = record unit | 16.0 to 16.6 (16.9 to 17.3) | 17.2 (20.4) |
 | Waveform, spectrum, trend; chart unit in/s RMS, record unit g 0-P | 20.2 to 20.7 (20.5 to 21.1) | 21.2 (24.2) |
-| Six charts: the above, a second spectrum (g 0-P), an envelope, an XY | 23.2 to 23.8 (23.8 to 25.0) | 23.3 (27.1) |
+| Six charts: the above, a second spectrum (g 0-P), an envelope, an orbit | 23.2 to 23.8 (23.8 to 25.0) | 23.3 (27.1) |
 
 - A chart unit that is not the record unit costs one more view for each
   channel: about 4 ms at 8 channels.

@@ -28,19 +28,19 @@ from rev80.util import AMPLITUDE_MODES, EU_OPTIONS, integration_steps
 
 log = logging.getLogger(__name__)
 
-CHART_TYPES = ('waveform', 'trend', 'spectrum', 'envelope', 'xy', 'summary')
+CHART_TYPES = ('waveform', 'trend', 'spectrum', 'envelope', 'orbit', 'summary')
 CHART_TYPE_LABELS = {
     'waveform': 'Time waveform',
     'trend':    'Trend',
     'spectrum': 'Spectrum',
     'envelope': 'Envelope',
-    'xy':       'XY',
+    'orbit':    'Orbit',
     'summary':  'Summary',
 }
 #: Pane types with no unit and no mode. A summary card shows its channel in
 #: that channel's record unit and mode: no axis is shared, so units can mix.
 UNITLESS_CHART_TYPES = frozenset({'summary'})
-#: Chart types that have an amplitude mode. A waveform and an XY plot show
+#: Chart types that have an amplitude mode. A waveform and an orbit show
 #: the signal itself.
 MODE_CHART_TYPES = frozenset({'spectrum', 'trend', 'envelope'})
 #: Every unit a chart can have, in the order of the unit combos.
@@ -62,6 +62,8 @@ PRESETS: dict[str, tuple] = {
     '2x2':             ((1, (1, 1)), (1, (1, 1))),
 }
 DEFAULT_PRESET = 'single plot'
+#: Chart type names of earlier versions, and their names now.
+RENAMED_CHART_TYPES = {'xy': 'orbit'}
 #: Preset names of earlier builds of layout version 2, and their names now.
 #: A removed preset gets the nearest one; a pane with no frame there is not
 #: on a page.
@@ -79,9 +81,9 @@ class ChartSpec:
     chart_id: str
     chart_type: str
     name: str
-    channels: tuple = ()          # display order; xy: (x, y)
+    channels: tuple = ()          # display order; orbit: (x, y)
     unit: str = 'mV'              # the unit of every series on the chart
-    amplitude_mode: str = ''      # spectrum, trend, envelope; '' for waveform and xy
+    amplitude_mode: str = ''      # spectrum, trend, envelope; '' for waveform and orbit
     show_rpm: bool = False        # trend: shaft speed on a second y axis
     tach_channel: int | None = None
     averaging: bool = False       # spectrum
@@ -105,7 +107,7 @@ class ChartSpec:
         """Raises ValueError or TypeError for an entry that is not a chart."""
         if not isinstance(d, Mapping):
             raise TypeError('not a mapping')
-        chart_type = d.get('chart_type')
+        chart_type = RENAMED_CHART_TYPES.get(d.get('chart_type'), d.get('chart_type'))
         if chart_type not in CHART_TYPES:
             raise ValueError(f'unknown chart type {chart_type!r}')
         chart_id = d.get('chart_id')
@@ -482,9 +484,9 @@ def problems(spec: ChartSpec, roles: Mapping[int, str],
     out: list[str] = []
     if not spec.channels:
         return ['no channel selected']
-    if spec.chart_type == 'xy' and (len(spec.channels) != 2
+    if spec.chart_type == 'orbit' and (len(spec.channels) != 2
                                    or spec.channels[0] == spec.channels[1]):
-        out.append('XY needs two different channels')
+        out.append('Orbit needs two different channels')
     for ch in dict.fromkeys(spec.channels):
         if ch not in roles:
             out.append(f'ch{ch}: not present')
@@ -638,18 +640,18 @@ def with_channel(spec: ChartSpec, ch: int, on: bool) -> ChartSpec:
     return spec.evolve(channels=tuple(sorted(channels)))
 
 
-def with_xy(spec: ChartSpec, axis: int, ch: int) -> ChartSpec:
-    """An XY chart with channel `ch` on axis 0 (X) or 1 (Y).
+def with_orbit(spec: ChartSpec, axis: int, ch: int) -> ChartSpec:
+    """An orbit chart with channel `ch` on axis 0 (X) or 1 (Y).
 
     An empty slot takes `ch` too, so the channel stays on its axis; the
-    chart then says that XY needs two different channels.
+    chart then says that Orbit needs two different channels.
     """
     pair = list(spec.channels[:2]) + [None] * (2 - len(spec.channels[:2]))
     pair[axis] = ch
     return spec.evolve(channels=tuple(ch if c is None else c for c in pair))
 
 
-def swapped_xy(spec: ChartSpec) -> ChartSpec:
+def swapped_orbit(spec: ChartSpec) -> ChartSpec:
     return spec.evolve(channels=tuple(reversed(spec.channels[:2])))
 
 
@@ -670,7 +672,7 @@ def new_chart(chart_set: ChartSet, chart_type: str, roles: Mapping[int, str],
 
     Unit and mode: the record unit of the first vibration channel; for an
     envelope chart, its sensor EU, 0-P. Channels: every vibration channel
-    that can show that unit; for XY, the first two. A trend gets the shaft
+    that can show that unit; for an orbit, the first two. A trend gets the shaft
     speed of the first tachometer channel, if there is one.
     """
     if chart_type not in CHART_TYPES:
@@ -687,7 +689,7 @@ def new_chart(chart_set: ChartSet, chart_type: str, roles: Mapping[int, str],
     channels = tuple(ch for ch in vib
                      if not has_unit(chart_type)
                      or unit_reachable(sensor_eus.get(ch), unit, chart_type))
-    if chart_type == 'xy':
+    if chart_type == 'orbit':
         channels = channels[:2]
     tachs = sorted(ch for ch, role in roles.items() if role == 'tachometer')
     is_trend = chart_type == 'trend'

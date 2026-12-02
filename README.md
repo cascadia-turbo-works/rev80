@@ -296,7 +296,7 @@ resize resets it. An empty frame says how to fill it.
   sensor quantity: the chart unit changes only the SI scale and the
   amplitude mode. 0-P is the sideband amplitude. See
   [Envelope analysis](#envelope-analysis).
-- **XY**: channel Y against channel X, from the same frame, in one unit,
+- **Orbit**: channel Y against channel X, from the same frame, in one unit,
   with equal axis scales.
 - **Summary**: one result card for each channel. A card shows its channel
   in the channel's record unit and mode, so channels with different units
@@ -350,19 +350,19 @@ where each pane is. It has two sub-tabs.
 
 **Charts** has one card for each pane. The card backgrounds alternate, so
 each card is distinct. The header has the type (Time waveform, Spectrum,
-Trend, Envelope, XY or Summary), the **Name** (the plot title, and the name
+Trend, Envelope, Orbit or Summary), the **Name** (the plot title, and the name
 in the frame lists) and the remove button. The last pane cannot be
 removed. Below the header are four panes:
 
 | Pane | Content |
 |---|---|
-| Channels | One checkbox for each vibration channel, in the channel colour, four to a line. An XY chart has an **X** and a **Y** channel and **Swap**. |
+| Channels | One checkbox for each vibration channel, in the channel colour, four to a line. An Orbit chart has an **X** and a **Y** channel and **Swap**. |
 | Unit | The unit of every series on the chart. A Summary shows "Record unit": each card uses its channel's record unit and mode. |
 | Mode | The amplitude mode (RMS, 0-P, P-P) of a Spectrum, a Trend or an Envelope chart. "-" for a type with no mode. |
 | Options | Stacked. Trend: **Shaft speed** on a second y axis, and the tachometer channel. Spectrum and Summary: **Average**, the number of frames, and the time that they cover. |
 
 To add a pane, click its type under **Add charts**, below the cards
-(**+ Spectrum**, **+ XY** and so on). The new pane goes to the first
+(**+ Spectrum**, **+ Orbit** and so on). The new pane goes to the first
 empty frame of the page selected on the Pages sub-tab; with no empty frame it is not on a page. The status line says
 where it went. A new chart has the record unit of the first vibration
 channel and every channel that can show that unit. An Envelope chart has
@@ -1394,17 +1394,18 @@ preset is skipped. The preset names of earlier test builds are read with
 their new names: `1` as `single plot`, and `3 side by side` as
 `2 side by side` (its third pane is then not on a page). A file of version 1, or one with no `pages`, gets one page
 for each chart; a spectrum gets a summary pane beside it (preset
-`main + side 3:1`). Rev80 writes version 2 at the next save.
+`main + side 3:1`). A chart type `xy` of an earlier version is read as
+`orbit`. Rev80 writes version 2 at the next save.
 
 ```yaml
 version: 2
 charts:
 - chart_id: c1              # stable; do not change it
-  chart_type: spectrum      # waveform, spectrum, trend, envelope, xy, summary
+  chart_type: spectrum      # waveform, spectrum, trend, envelope, orbit, summary
   name: Spectrum
-  channels: [0, 1]          # xy: [x, y]
+  channels: [0, 1]          # orbit: [x, y]
   unit: in/s                # '' for summary: each card uses its channel's unit
-  amplitude_mode: RMS       # '' for waveform, xy and summary
+  amplitude_mode: RMS       # '' for waveform, orbit and summary
   show_rpm: false           # trend: shaft speed on y2
   tach_channel: null
   averaging: true           # spectrum and summary

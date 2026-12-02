@@ -1,6 +1,6 @@
 """The Charts tab of the configuration dialog (gui_charts_tab.ChartsTab).
 
-Rows from the working copy; add, remove and XY swap; a channel that cannot
+Rows from the working copy; add, remove and Orbit swap; a channel that cannot
 show the chart unit is disabled; an absent channel stays checked; with live
 data Close saves charts.yaml, with a file on screen it does not. The tests
 make a dearpygui context, never a viewport.
@@ -38,7 +38,7 @@ def _layout():
         ChartSpec('c1', 'waveform', 'Waveform', channels=(0, 1), unit='g'),
         ChartSpec('c2', 'spectrum', 'Spectrum', channels=(0,), unit='g',
                   amplitude_mode='0-P'),
-        ChartSpec('c3', 'xy', 'Orbit', channels=(0, 1), unit='mV'),
+        ChartSpec('c3', 'orbit', 'Orbit', channels=(0, 1), unit='mV'),
     ))
 
 
@@ -129,10 +129,10 @@ def test_add_and_remove(tab):
     assert tab.edited
 
 
-def test_xy_swap(tab):
-    tab.swap_xy('c3')
+def test_orbit_swap(tab):
+    tab.swap_orbit('c3')
     assert tab.working.chart('c3').channels == (1, 0)
-    assert dpg.get_value(ui.charts_row('c3', 'xy0')) == tab.collector.config.name_for(1)
+    assert dpg.get_value(ui.charts_row('c3', 'orbit0')) == tab.collector.config.name_for(1)
 
 
 def test_channel_toggle_and_unit_change(tab):
@@ -229,13 +229,13 @@ def test_the_last_chart_cannot_be_removed(tab):
     assert _row_ids(tab) == ['c3']
 
 
-def test_xy_labels_are_unique_when_names_repeat(tab):
+def test_orbit_labels_are_unique_when_names_repeat(tab):
     cfg = tab.collector.config
     cfg.channel_names = {0: 'Motor', 1: 'Motor'}
     tab.refresh()
-    items = dpg.get_item_configuration(ui.charts_row('c3', 'xy0'))['items']
+    items = dpg.get_item_configuration(ui.charts_row('c3', 'orbit0'))['items']
     assert items == ['Motor (ch0)', 'Motor (ch1)']
-    assert dpg.get_value(ui.charts_row('c3', 'xy1')) == 'Motor (ch1)'
+    assert dpg.get_value(ui.charts_row('c3', 'orbit1')) == 'Motor (ch1)'
 
 
 def test_populate_clears_the_status(tab):
@@ -406,7 +406,7 @@ def test_the_pane_type_is_in_the_card_header(tab):
     header = dpg.get_item_children(card, 1)[0]
     texts = [dpg.get_value(i) for i in dpg.get_item_children(header, 1)
              if dpg.get_item_type(i) == 'mvAppItemType::mvText']
-    assert texts == ['XY']
+    assert texts == ['Orbit']
 
 
 def test_the_four_page_buttons_are_icon_wide_and_use_glyphs(tab):

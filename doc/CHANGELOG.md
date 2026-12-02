@@ -39,6 +39,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   to the first empty frame of the selected page.
 
 #### Changed
+- **The XY chart is now Orbit**, in the GUI, the code and `charts.yaml`
+  (`chart_type: orbit`). A stored `xy` is read as `orbit`.
 - **Pane cards in the Charts tab.** Each pane is a card in place of a table
   row: the type, the name and remove in the header; channels, unit, mode
   and options in panes below. The channel checkboxes go four to a line, so
@@ -46,7 +48,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   mode are two lists: the unit list had every unit-mode pair, 3 times the
   items. The options stack vertically. The card backgrounds alternate
   (`gui_cards.py`). **Add charts** has one button for each type
-  (**+ Spectrum**, **+ XY**, ...) in place of a type list and **+**.
+  (**+ Spectrum**, **+ Orbit**, ...) in place of a type list and **+**.
 - **Channel cards in the Channels tab**, in the card style of
   `gui_cards.py`, with alternating backgrounds: a header with
   Enable, the swatch and the name; panes for name, input (coupling over

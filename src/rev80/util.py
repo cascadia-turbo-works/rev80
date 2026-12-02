@@ -392,8 +392,8 @@ class UI_Elements:
 
     @staticmethod
     def charts_row(cid: str, part: str) -> str:
-        """A widget of a Charts-tab row: 'row', 'remove', 'name', 'unit', 'mode', 'xy0',
-        'xy1', 'swap', 'rpm', 'tach', 'avg', 'n' or 'window'."""
+        """A widget of a Charts-tab row: 'row', 'remove', 'name', 'unit', 'mode', 'orbit0',
+        'orbit1', 'swap', 'rpm', 'tach', 'avg', 'n' or 'window'."""
         return f'CHARTS_ROW_{cid}_{part.upper()}'
 
     @staticmethod

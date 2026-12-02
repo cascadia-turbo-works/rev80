@@ -35,7 +35,7 @@ def test_round_trip_of_every_chart_type():
         _spec(chart_id='s', averaging=True, n_averages=4),
         _spec(chart_id='t', chart_type='trend', show_rpm=True, tach_channel=3),
         _spec(chart_id='e', chart_type='envelope', unit='g'),
-        _spec(chart_id='x', chart_type='xy', channels=(1, 0), unit='mm', amplitude_mode=''),
+        _spec(chart_id='x', chart_type='orbit', channels=(1, 0), unit='mm', amplitude_mode=''),
     ))
     again = ChartSet.from_dict(cs.to_dict())
     assert again == cs
@@ -126,7 +126,7 @@ def test_modes_for_each_chart_type():
     assert charts.modes_for('trend') == ('RMS', '0-P', 'P-P')
     assert charts.modes_for('envelope') == ('RMS', '0-P', 'P-P')
     assert charts.modes_for('waveform') == ('',)
-    assert charts.modes_for('xy') == ('',)
+    assert charts.modes_for('orbit') == ('',)
 
 
 def test_a_tachometer_channel_is_never_selectable():
@@ -154,10 +154,10 @@ def test_problems_of_a_chart():
     assert charts.problems(_spec(channels=(0, 2)), roles, eus) == [
         'ch2: a tachometer channel; use it as the shaft speed of a trend']
     assert charts.problems(_spec(channels=(5,)), roles, eus) == ['ch5: not present']
-    xy = _spec(chart_type='xy', channels=(0,), unit='g', amplitude_mode='')
-    assert charts.problems(xy, roles, eus) == ['XY needs two different channels']
-    assert charts.problems(xy.evolve(channels=(0, 0)), roles, eus) == [
-        'XY needs two different channels']
+    orbit = _spec(chart_type='orbit', channels=(0,), unit='g', amplitude_mode='')
+    assert charts.problems(orbit, roles, eus) == ['Orbit needs two different channels']
+    assert charts.problems(orbit.evolve(channels=(0, 0)), roles, eus) == [
+        'Orbit needs two different channels']
 
 
 def test_a_trend_tach_channel_must_be_a_tachometer():
@@ -321,19 +321,19 @@ def test_channel_toggles_keep_channel_order():
     assert charts.with_channel(spec, 3, False).channels == (0,)
 
 
-def test_xy_selectors_and_swap():
-    xy = ChartSpec('c9', 'xy', 'XY', channels=(0, 1), unit='g')
-    assert charts.swapped_xy(xy).channels == (1, 0)
-    assert charts.with_xy(xy, 1, 3).channels == (0, 3)
+def test_orbit_selectors_and_swap():
+    orbit = ChartSpec('c9', 'orbit', 'Orbit', channels=(0, 1), unit='g')
+    assert charts.swapped_orbit(orbit).channels == (1, 0)
+    assert charts.with_orbit(orbit, 1, 3).channels == (0, 3)
     # An empty slot takes the channel too, so Y stays Y.
-    assert charts.with_xy(ChartSpec('c9', 'xy', 'XY'), 1, 3).channels == (3, 3)
+    assert charts.with_orbit(ChartSpec('c9', 'orbit', 'Orbit'), 1, 3).channels == (3, 3)
 
 
 @pytest.mark.parametrize('chart_type, unit, mode, channels', [
     ('spectrum', 'in/s', 'RMS', (0, 1)),
     ('waveform', 'in/s', '', (0, 1)),
     ('envelope', 'g', '0-P', (0, 1)),
-    ('xy', 'in/s', '', (0, 1)),
+    ('orbit', 'in/s', '', (0, 1)),
 ])
 def test_a_new_chart_takes_the_record_unit_and_the_channels_that_reach_it(
         chart_type, unit, mode, channels):
@@ -562,3 +562,8 @@ def test_a_renamed_preset_is_read_with_its_new_name():
     assert [(p.preset, p.frames) for p in pages] == [
         ('single plot', ('c1',)), ('2 side by side', ('c2', 'c3'))]
 
+
+def test_a_stored_xy_chart_is_read_as_an_orbit():
+    spec = ChartSpec.from_dict({'chart_id': 'c1', 'chart_type': 'xy', 'name': 'XY',
+                                'channels': [0, 1], 'unit': 'g'})
+    assert spec.chart_type == 'orbit'

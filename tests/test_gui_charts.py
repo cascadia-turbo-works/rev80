@@ -419,11 +419,11 @@ def _tach_on_1(view):
     cfg.channel_roles = {1: 'tachometer'}
 
 
-def test_xy_never_draws_a_tachometer_channel(view, monkeypatch):
+def test_orbit_never_draws_a_tachometer_channel(view, monkeypatch):
     _tach_on_1(view)
     view.collector.set_scope_sensor(0, None)         # both channels reach mV
     view.collector.chart_set = _layout(
-        ChartSpec('c4', 'xy', 'XY', channels=(0, 1), unit='mV'))
+        ChartSpec('c4', 'orbit', 'Orbit', channels=(0, 1), unit='mV'))
     view.rebuild()
     monkeypatch.setattr(view, 'on_screen', lambda cid: True)
     view.render(view.collector.snapshot())
@@ -440,7 +440,7 @@ def test_a_disabled_tachometer_is_still_not_a_vibration_series(view):
     assert not dpg.does_item_exist(ui.chart_series('c4', 3))
 
 
-def test_xy_pairs_samples_of_the_same_time():
+def test_orbit_pairs_samples_of_the_same_time():
     """Two traces with different windows pair by time, not by index."""
     from rev80.gui_charts import same_time_indices
     period = 1 / 5120.0
@@ -451,10 +451,10 @@ def test_xy_pairs_samples_of_the_same_time():
     assert len(ix) == 704 - 100
 
 
-def test_xy_draws_y_against_x_of_one_frame(view, monkeypatch):
+def test_orbit_draws_y_against_x_of_one_frame(view, monkeypatch):
     dc = view.collector
     dc.set_scope_sensor(1, ScopeSensor(name='acc', engineering_units='g', sensitivity=100.0))
-    dc.chart_set = _layout(ChartSpec('c4', 'xy', 'XY', channels=(0, 1), unit='g'))
+    dc.chart_set = _layout(ChartSpec('c4', 'orbit', 'Orbit', channels=(0, 1), unit='g'))
     view.rebuild()
     monkeypatch.setattr(view, 'on_screen', lambda cid: True)
     snap = dc.snapshot()
@@ -583,13 +583,13 @@ def test_a_trend_without_shaft_speed_has_no_y2(view):
 
 
 # ---------------------------------------------------------------------------
-# XY: two traces of one frame, in one unit, with the same span
+# Orbit: two traces of one frame, in one unit, with the same span
 # ---------------------------------------------------------------------------
 
-def test_xy_in_an_integrated_unit_has_the_same_span_and_equal_axes(view, monkeypatch):
+def test_orbit_in_an_integrated_unit_has_the_same_span_and_equal_axes(view, monkeypatch):
     dc = view.collector
     dc.set_scope_sensor(1, ScopeSensor(name='acc', engineering_units='g', sensitivity=100.0))
-    dc.chart_set = _layout(ChartSpec('c4', 'xy', 'XY', channels=(0, 1), unit='in/s'))
+    dc.chart_set = _layout(ChartSpec('c4', 'orbit', 'Orbit', channels=(0, 1), unit='in/s'))
     view.rebuild()
     monkeypatch.setattr(view, 'on_screen', lambda cid: cid == 'c4')
     snap = dc.snapshot()

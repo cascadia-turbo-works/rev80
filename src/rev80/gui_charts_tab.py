@@ -42,7 +42,7 @@ log = logging.getLogger(__name__)
 
 _NAME_W = 140
 _UNIT_W = 110
-_XY_W = 110
+_ORBIT_W = 110
 _N_W = 90
 _MODE_W = 80
 #: Channel checkboxes in one line of a pane card; more go to the next line.
@@ -361,12 +361,12 @@ class ChartsTab:
         self._edit(rev80_charts.with_channel(self._spec(cid), ch, on))
         self.refresh()
 
-    def set_xy(self, cid: str, axis: int, ch: int) -> None:
-        self._edit(rev80_charts.with_xy(self._spec(cid), axis, ch))
+    def set_orbit(self, cid: str, axis: int, ch: int) -> None:
+        self._edit(rev80_charts.with_orbit(self._spec(cid), axis, ch))
         self.refresh()
 
-    def swap_xy(self, cid: str) -> None:
-        self._edit(rev80_charts.swapped_xy(self._spec(cid)))
+    def swap_orbit(self, cid: str) -> None:
+        self._edit(rev80_charts.swapped_orbit(self._spec(cid)))
         self.refresh()
 
     def set_unit(self, cid: str, unit: str) -> None:
@@ -503,8 +503,8 @@ class ChartsTab:
                     dpg.add_table_column(label=label, init_width_or_weight=weight)
                 with dpg.table_row():
                     with dpg.group():
-                        if spec.chart_type == 'xy':
-                            self._build_xy_selectors(spec, roles)
+                        if spec.chart_type == 'orbit':
+                            self._build_orbit_selectors(spec, roles)
                         else:
                             self._build_channel_checks(spec, roles, eus)
                     with dpg.group():
@@ -569,7 +569,7 @@ class ChartsTab:
         if not ok:
             self.host._tooltip(tag, why)
 
-    def _build_xy_selectors(self, spec, roles) -> None:
+    def _build_orbit_selectors(self, spec, roles) -> None:
         cid = spec.chart_id
         chans = rev80_charts.vibration_channels_of(roles)
         chans += [ch for ch in dict.fromkeys(spec.channels) if ch not in roles]
@@ -579,13 +579,13 @@ class ChartsTab:
             current = spec.channels[axis] if len(spec.channels) > axis else None
             with dpg.group(horizontal=True):
                 dpg.add_text(label)
-                dpg.add_combo(list(names), width=_XY_W,
+                dpg.add_combo(list(names), width=_ORBIT_W,
                               default_value=by_ch.get(current, ''),
-                              tag=ui.charts_row(cid, f'xy{axis}'),
-                              callback=lambda s, a, u: self.set_xy(cid, u, names[a]),
+                              tag=ui.charts_row(cid, f'orbit{axis}'),
+                              callback=lambda s, a, u: self.set_orbit(cid, u, names[a]),
                               user_data=axis)
         dpg.add_button(label="Swap", tag=ui.charts_row(cid, 'swap'),
-                       callback=lambda: self.swap_xy(cid))
+                       callback=lambda: self.swap_orbit(cid))
 
     def _build_options(self, spec) -> None:
         cid = spec.chart_id
@@ -598,7 +598,7 @@ class ChartsTab:
                 by_ch = self._labels(tachs)
                 names = {n: ch for ch, n in by_ch.items()}
                 current = by_ch.get(spec.tach_channel, '')
-                dpg.add_combo(list(names), default_value=current, width=_XY_W,
+                dpg.add_combo(list(names), default_value=current, width=_ORBIT_W,
                               tag=ui.charts_row(cid, 'tach'),
                               callback=lambda s, a: self.set_tach(cid, names[a]))
             if not tachs:

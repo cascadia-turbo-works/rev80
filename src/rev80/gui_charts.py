@@ -285,12 +285,12 @@ class ChartsView:
         x_label = {
             'waveform': 'Time, ms', 'spectrum': 'Frequency, Hz', 'trend': 'Time, s',
             'envelope': 'Modulation frequency, Hz',
-            'xy': f'{self._xy_name(spec, 0)}, {spec.unit}',
+            'orbit': f'{self._orbit_name(spec, 0)}, {spec.unit}',
         }[spec.chart_type]
-        y_label = (f'{self._xy_name(spec, 1)}, {spec.unit}' if spec.chart_type == 'xy'
+        y_label = (f'{self._orbit_name(spec, 1)}, {spec.unit}' if spec.chart_type == 'orbit'
                    else self._y_label(spec))
         with dpg.plot(label=spec.name, width=-1, height=-1, tag=ui.chart_plot(cid),
-                      crosshairs=True, equal_aspects=spec.chart_type == 'xy'):
+                      crosshairs=True, equal_aspects=spec.chart_type == 'orbit'):
             dpg.add_plot_legend(location=dpg.mvPlot_Location_East, tag=ui.chart_legend(cid))
             dpg.add_plot_axis(dpg.mvXAxis, label=x_label, tag=ui.chart_axis(cid, 'x'))
             dpg.add_plot_axis(dpg.mvYAxis, label=y_label, tag=ui.chart_axis(cid, 'y'))
@@ -299,7 +299,7 @@ class ChartsView:
                                   tag=ui.chart_axis(cid, 'y2'))
         self._build_series(spec, roles, eus)
 
-    def _xy_name(self, spec, i: int) -> str:
+    def _orbit_name(self, spec, i: int) -> str:
         if len(spec.channels) > i:
             return self.collector.config.name_for(spec.channels[i])
         return 'X' if i == 0 else 'Y'
@@ -313,11 +313,11 @@ class ChartsView:
         cid = spec.chart_id
         y_axis = ui.chart_axis(cid, 'y')
         themes = self.host._channel_themes
-        if spec.chart_type == 'xy':
+        if spec.chart_type == 'orbit':
             if len(spec.channels) == 2:
                 ch = spec.channels[1]
                 tag = ui.chart_series(cid, ch)
-                label = f'{self._xy_name(spec, 1)} against {self._xy_name(spec, 0)}'
+                label = f'{self._orbit_name(spec, 1)} against {self._orbit_name(spec, 0)}'
                 dpg.add_line_series([], [], label=label, tag=tag, parent=y_axis)
                 if themes:
                     dpg.bind_item_theme(tag, themes[ch % len(themes)])
@@ -556,8 +556,8 @@ class ChartsView:
             elif kind == 'envelope':
                 with _profile.timed(_profile.GUI_ENVELOPE):
                     self._draw_envelope(spec, snapshot, roles)
-            elif kind == 'xy':
-                self._draw_xy(spec, snapshot)
+            elif kind == 'orbit':
+                self._draw_orbit(spec, snapshot)
         self.update_cursors(snapshot)
 
     def _spectrum_views(self, spec, snapshot, roles) -> dict:
@@ -721,7 +721,7 @@ class ChartsView:
                 ys.append(float(v))
         self._set(ui.chart_rpm(spec.chart_id), [xs, ys])
 
-    def _draw_xy(self, spec, snapshot) -> None:
+    def _draw_orbit(self, spec, snapshot) -> None:
         """Channel Y against channel X, the same frame and the same unit and span."""
         cid = spec.chart_id
         if len(spec.channels) != 2 or spec.channels[0] == spec.channels[1]:
