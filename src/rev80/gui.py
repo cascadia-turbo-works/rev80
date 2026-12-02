@@ -13,6 +13,7 @@ from rev80 import _profile
 from rev80.gui_charts import (  # noqa: F401 (envelope_search_fmax: re-export)
     ChartsView, envelope_search_fmax,
 )
+from rev80 import gui_cards
 from rev80.gui_charts_tab import ChartsTab
 from rev80 import charts as rev80_charts
 from rev80 import peaks as rev80_peaks
@@ -60,11 +61,8 @@ _DLG_FIELD_W = int(_DLG_CFG_W * 0.618)  # ~444 px  — full-width text/combo
 _SREG_LIST_W = 200  # sensor registry list pane
 _SREG_FIELD_W = int((_DLG_CFG_W - _SREG_LIST_W - 40) * 0.618)  # ~297 px
 
-# Channel-row widget widths (inside the Channels tab collapsing headers)
-_CH_COUPLING_W = 80
-_CH_RANGE_W = 100
-_CH_INDENT = 16
-_CH_HALF_FIELD_W = _DLG_FIELD_W // 2  # half-width for paired combos on one row
+# Column weights of a Channels-tab card: name, input, sensor, unit, amplitude.
+_CH_CARD_COLUMN_WEIGHTS = (1.4, 1.0, 1.6, 1.0, 0.8)
 
 # Height reserved at the bottom of the config dialog for the close-button row
 _DLG_CLOSE_H = 36
@@ -1732,9 +1730,6 @@ class GUI:
             ]:
                 if dpg.does_alias_exist(tag):
                     dpg.remove_alias(tag)
-            for theme_tag in [ui.scope_ch_hdr_theme(ch, True), ui.scope_ch_hdr_theme(ch, False)]:
-                if dpg.does_item_exist(theme_tag):
-                    dpg.delete_item(theme_tag)
         dpg.delete_item(ui.DEVSETUP_CHANNEL_GROUP, children_only=True)
         if self.collector.sensor is None and not self.collector.data["frame_cache"]:
             dpg.add_text("No device connected.", parent=ui.DEVSETUP_CHANNEL_GROUP)
@@ -1751,6 +1746,7 @@ class GUI:
             for frame in self.collector.data.get("frame_cache", []):
                 file_channels.update(k for k in frame if isinstance(k, int))
             channel_list = sorted(file_channels)
+        card_index = 0
         for ch in channel_list:
             is_enabled = ch in enabled_set
             scope_s = self.collector.scope_sensors.get(ch)
@@ -1764,107 +1760,107 @@ class GUI:
             ch_amp = self.collector.config.amplitude_mode_for(ch) or "0-P"
             ch_name = self.collector.config.name_for(ch)
             is_tach = self.collector.config.role_for(ch) == 'tachometer'
-            summary = f"{default_c}  {default_r}  {default_s} -> {ch_tu} {ch_amp}"
             ch_color = _CH_COLORS[ch % len(_CH_COLORS)]
-            grey_color = _c("ON_SURFACE")
-            # Per-channel header themes: enabled = channel color, disabled = grey
-            with dpg.theme(tag=ui.scope_ch_hdr_theme(ch, True)):
-                with dpg.theme_component(dpg.mvCollapsingHeader):
-                    dpg.add_theme_color(dpg.mvThemeCol_Text, ch_color, category=dpg.mvThemeCat_Core)
-            with dpg.theme(tag=ui.scope_ch_hdr_theme(ch, False)):
-                with dpg.theme_component(dpg.mvCollapsingHeader):
-                    dpg.add_theme_color(dpg.mvThemeCol_Text, grey_color, category=dpg.mvThemeCat_Core)
-            # Line 1: color swatch + channel name
-            with dpg.group(horizontal=True, parent=ui.DEVSETUP_CHANNEL_GROUP):
-                # The Tachometer tab owns a tachometer channel's Enable. If it
-                # were switchable here, the shaft speed would stop with no
-                # message, because tach_channels ignores disabled channels.
-                _en = dpg.add_checkbox(
-                    label="Enable",
-                    tag=ui.scope_ch_enabled(ch),
-                    default_value=is_enabled,
-                    enabled=not is_tach,
-                    callback=lambda s, d, c=ch: self._on_channel_enable_change(c),
-                )
-                if is_tach:
-                    self._tooltip(
-                        _en,
-                        "Enabled because this input is claimed as the "
-                        "tachometer. Release it in the Tachometer tab to "
-                        "switch it off.")
-                with dpg.drawlist(width=16, height=16):
-                    dpg.draw_rectangle(pmin=(2, 2), pmax=(14, 14), fill=ch_color, color=(0, 0, 0, 0), rounding=2)
-                dpg.add_text(ch_name, tag=ui.scope_ch_name_text(ch))
-            # A channel claimed by the Tachometer tab is shown, not edited.
-            # Its settings here are meaningless -- a pulse train has no sensor,
-            # no engineering unit and no amplitude mode -- and a second control
-            # able to set the role could disagree with the tab that owns it.
+            # One card for each channel; the backgrounds alternate.
+            with dpg.child_window(border=True, width=-1, auto_resize_y=True,
+                                  tag=ui.scope_ch_header(ch),
+                                  parent=ui.DEVSETUP_CHANNEL_GROUP) as _card:
+                dpg.bind_item_theme(_card, gui_cards.card_theme(card_index))
+                card_index += 1
+                self._build_channel_card(ch, ch_name, ch_color, is_enabled, is_tach,
+                                         default_c, default_r, default_s, ch_tu, ch_amp,
+                                         sensor_items, tu_items)
+
+    def _build_channel_card(self, ch, ch_name, ch_color, is_enabled, is_tach,
+                            default_c, default_r, default_s, ch_tu, ch_amp,
+                            sensor_items, tu_items) -> None:
+        """The content of one channel card: a header line, then panes for
+        the name, the input, the sensor, the unit and the amplitude mode."""
+        # Header: enable, colour swatch, name (in the channel colour when enabled).
+        with dpg.group(horizontal=True):
+            # The Tachometer tab owns a tachometer channel's Enable. If it
+            # were switchable here, the shaft speed would stop with no
+            # message, because tach_channels ignores disabled channels.
+            _en = dpg.add_checkbox(
+                label="Enable",
+                tag=ui.scope_ch_enabled(ch),
+                default_value=is_enabled,
+                enabled=not is_tach,
+                callback=lambda s, d, c=ch: self._on_channel_enable_change(c),
+            )
             if is_tach:
-                _t = dpg.add_text(
-                    f"    TACHOMETER  ({default_c}  {default_r})"
-                    "   - configured in the Tachometer tab",
-                    parent=ui.DEVSETUP_CHANNEL_GROUP, color=_c("MUTED"))
                 self._tooltip(
-                    _t,
-                    "This input is claimed as the tachometer.\n\n"
-                    "It carries a pulse train, not vibration, so it has no "
-                    "sensor, no engineering unit and no spectrum. Change it "
-                    "in the Tachometer tab.")
-                continue
-            # Line 2: collapsing header with settings summary
-            with dpg.collapsing_header(
-                label=summary, tag=ui.scope_ch_header(ch), parent=ui.DEVSETUP_CHANNEL_GROUP
-            ) as _hdr:
-                # dpg.bind_item_theme(_hdr, ui.scope_ch_hdr_theme(ch, is_enabled))
+                    _en,
+                    "Enabled because this input is claimed as the "
+                    "tachometer. Release it in the Tachometer tab to "
+                    "switch it off.")
+            with dpg.drawlist(width=16, height=16):
+                dpg.draw_rectangle(pmin=(2, 2), pmax=(14, 14), fill=ch_color, color=(0, 0, 0, 0), rounding=2)
+            dpg.add_text(ch_name, tag=ui.scope_ch_name_text(ch),
+                         color=ch_color if is_enabled else _c("ON_SURFACE"))
+        # A channel claimed by the Tachometer tab is shown, not edited.
+        # Its settings here are meaningless -- a pulse train has no sensor,
+        # no engineering unit and no amplitude mode -- and a second control
+        # able to set the role could disagree with the tab that owns it.
+        if is_tach:
+            _t = dpg.add_text(
+                f"TACHOMETER  ({default_c}  {default_r})"
+                "   - configured in the Tachometer tab",
+                color=_c("MUTED"))
+            self._tooltip(
+                _t,
+                "This input is claimed as the tachometer.\n\n"
+                "It carries a pulse train, not vibration, so it has no "
+                "sensor, no engineering unit and no spectrum. Change it "
+                "in the Tachometer tab.")
+            return
+        dpg.add_separator()
+        with dpg.table(header_row=True, policy=dpg.mvTable_SizingStretchProp,
+                       borders_innerV=True, pad_outerX=False):
+            for label, weight in zip(("Name", "Input", "Sensor", "Unit", "Amplitude"),
+                                     _CH_CARD_COLUMN_WEIGHTS):
+                dpg.add_table_column(label=label, init_width_or_weight=weight)
+            with dpg.table_row():
                 dpg.add_input_text(
-                    label="Name",
                     tag=ui.scope_ch_name(ch),
                     default_value=ch_name,
-                    indent=_CH_INDENT,
-                    width=_DLG_FIELD_W,
+                    width=-1,
                     callback=lambda s, d, c=ch: self._refresh_channel_header(c),
                 )
-                with dpg.group(horizontal=True, indent=_CH_INDENT):
+                with dpg.group():
                     dpg.add_combo(
-                        label="Coupling",
                         tag=ui.scope_ch_coupling(ch),
                         items=["AC", "DC"],
                         default_value=default_c,
-                        width=_CH_COUPLING_W,
+                        width=-1,
                         callback=lambda s, d, c=ch: self._on_coupling_combo_change(c, d),
                     )
                     dpg.add_combo(
-                        label="Range",
                         tag=ui.scope_ch_range(ch),
                         items=_VOLTAGE_RANGE_LABELS,
                         default_value=default_r,
-                        width=_CH_RANGE_W,
+                        width=-1,
                         callback=lambda s, d, c=ch: self._on_range_combo_change(c, d),
                     )
                 dpg.add_combo(
-                    label="Sensor",
                     tag=ui.scope_ch_sensor(ch),
                     items=sensor_items,
                     default_value=default_s,
-                    indent=_CH_INDENT,
-                    width=_DLG_FIELD_W,
+                    width=-1,
                     callback=lambda s, d, c=ch: self._on_sensor_combo_change(c, d),
                 )
-                with dpg.group(horizontal=True, indent=_CH_INDENT):
-                    dpg.add_combo(
-                        label="Unit",
-                        tag=ui.scope_ch_target_unit(ch),
-                        items=tu_items,
-                        default_value=ch_tu,
-                        width=_CH_HALF_FIELD_W,
-                    )
-                    dpg.add_combo(
-                        label="Amplitude",
-                        tag=ui.scope_ch_amplitude_mode(ch),
-                        items=list(rev80.AMPLITUDE_MODES),
-                        default_value=ch_amp,
-                        width=_CH_HALF_FIELD_W,
-                    )
+                dpg.add_combo(
+                    tag=ui.scope_ch_target_unit(ch),
+                    items=tu_items,
+                    default_value=ch_tu,
+                    width=-1,
+                )
+                dpg.add_combo(
+                    tag=ui.scope_ch_amplitude_mode(ch),
+                    items=list(rev80.AMPLITUDE_MODES),
+                    default_value=ch_amp,
+                    width=-1,
+                )
 
     def _on_device_connect_toggle(self, sender, data, user_data):
         """Connect or disconnect a device row in the Device Setup dialog."""
@@ -3207,11 +3203,11 @@ class GUI:
         else:
             self.collector.config.enabled_channels = [c for c in self.collector.config.enabled_channels if c != ch]
         self._save_channel_assignments()
-        # Reflect enabled/disabled state in the header text color
-        header_tag = ui.scope_ch_header(ch)
-        theme_tag = ui.scope_ch_hdr_theme(ch, enabled)
-        if dpg.does_item_exist(header_tag) and dpg.does_item_exist(theme_tag):
-            dpg.bind_item_theme(header_tag, theme_tag)
+        # The name is in the channel colour when enabled, grey when not.
+        name_tag = ui.scope_ch_name_text(ch)
+        if dpg.does_item_exist(name_tag):
+            dpg.configure_item(name_tag, color=_CH_COLORS[ch % len(_CH_COLORS)] if enabled
+                               else _c("ON_SURFACE"))
         self._update_connection_summary()
         self._charts.rebuild()
         self._update_results_section_visibility()
@@ -3233,22 +3229,12 @@ class GUI:
                 dpg.set_value(header_tag, name)
 
     def _refresh_channel_header(self, ch: int):
-        """Update the name display text and collapsing-header summary label."""
-        header_tag = ui.scope_ch_header(ch)
+        """Update the name in the header line of the channel card."""
         name_tag = ui.scope_ch_name_text(ch)
-        if not dpg.does_item_exist(header_tag):
+        if not dpg.does_item_exist(name_tag) or not dpg.does_item_exist(ui.scope_ch_name(ch)):
             return
         name = dpg.get_value(ui.scope_ch_name(ch)).strip() or self.collector.config.name_for(ch)
-        coup = (
-            dpg.get_value(ui.scope_ch_coupling(ch))
-            if dpg.does_item_exist(ui.scope_ch_coupling(ch))
-            else self.collector.config.coupling_for(ch)
-        )
-        rng = dpg.get_value(ui.scope_ch_range(ch)) if dpg.does_item_exist(ui.scope_ch_range(ch)) else ""
-        sensor = dpg.get_value(ui.scope_ch_sensor(ch)) if dpg.does_item_exist(ui.scope_ch_sensor(ch)) else "(none)"
-        if dpg.does_item_exist(name_tag):
-            dpg.set_value(name_tag, name)
-        dpg.configure_item(header_tag, label=f"{coup}  {rng}  {sensor}")
+        dpg.set_value(name_tag, name)
 
     def _on_coupling_combo_change(self, ch: int, value: str):
         if value in ("AC", "DC"):

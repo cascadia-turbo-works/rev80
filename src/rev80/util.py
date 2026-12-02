@@ -71,6 +71,7 @@ THEME_COLORS: dict = {
     # Neutral / UI chrome
     'BACKGROUND':    '#1E1E2E',
     'SURFACE':       '#2A2A3E',
+    'SURFACE_ALT':   '#353550',   # every second card of an editor list
     'ON_SURFACE':    '#C8C8D8',
     'BORDER':        '#48485C',
     'MUTED':         '#787890',
@@ -587,10 +588,6 @@ class UI_Elements:
     @staticmethod
     def scope_ch_name_text(ch: int) -> str:
         return f'SCOPE_CH{ch}_NAME_TEXT'
-
-    @staticmethod
-    def scope_ch_hdr_theme(ch: int, enabled: bool) -> str:
-        return f'SCOPE_CH{ch}_HDR_THEME_{"ON" if enabled else "OFF"}'
 
     @staticmethod
     def ch_header_text(ch: int) -> str:

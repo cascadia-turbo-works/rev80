@@ -39,6 +39,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   to the first empty frame of the selected page.
 
 #### Changed
+- **Channel cards in the Channels tab**, in the card style of
+  `gui_cards.py`, with alternating backgrounds: a header with
+  Enable, the swatch and the name; panes for name, input (coupling over
+  range), sensor, unit and amplitude. The collapsing header with the
+  settings summary is gone; all fields show at all times.
 - **Two panes: controls and charts, 1:4, resizable.** The right column is
   gone. The Channel Warnings, the Frame card and the tachometer cards are
   in the left pane, below the Acquisition card, until the menu bar work

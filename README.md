@@ -332,7 +332,7 @@ once, and starts the stream again if it was running.
 | Tab | Controls |
 |---|---|
 | Device | Detected devices, **Connect** / **Disconnect**, refresh. |
-| Channels | For each channel: **Enable**, **Name**, **Coupling** (AC/DC), **Range** (±10 mV to ±20 V), **Sensor**, **Unit**, **Amplitude** (RMS, 0-P, P-P). A tachometer channel shows read-only. |
+| Channels | One card for each channel. Header: **Enable**, the colour swatch and the name (grey when the channel is off). Panes: **Name**, **Input** (coupling AC/DC above range ±10 mV to ±20 V), **Sensor**, **Unit**, **Amplitude** (RMS, 0-P, P-P). A tachometer channel shows read-only. |
 | Tachometer | **Channel**, **Polarity**, **Threshold** (adaptive/fixed), **Level (mV)**, **Min ampl. (mV)**, **Rate units**, **Reflector (mm)**, **Pulses/rev**, **Start**/**Stop**, and a live plot of the tach signal. See [Tachometer](#tachometer). |
 | Charts | The chart layout: the panes (charts and summaries) and the pages. See [Charts tab](#charts-tab). |
 | Sensors | **Sensor Library** list, **Add**, **Delete**. For the selected sensor: **Name**, **Source EU**, **Sensitivity (mV/eu)**, **Notes**. |
