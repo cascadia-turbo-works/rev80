@@ -266,8 +266,8 @@ The main window has three columns.
 
 **Center column (charts):**
 
-One tab for each chart of the chart layout. **Charts**, above the tabs,
-opens the Charts tab of the configuration dialog. Each chart has one unit
+One tab for each chart of the chart layout. **Charts**, on the Channels
+card beside **Sensor**, opens the Charts tab of the configuration dialog. Each chart has one unit
 and one amplitude mode for all its series. The unit and mode on the Channels tab are
 the record unit: what Rev80 stores and trends.
 

@@ -4094,13 +4094,24 @@ class GUI:
                                 tag=ui.BTN_CHANNELS_SETUP,
                                 callback=lambda: self._open_config_dialog(ui.CONFIG_TAB_CHANNELS),
                             )
-                        with dpg.group(horizontal=True):
-                            dpg.add_button(
-                                label=f'{icons.IC["sensors"]}  Sensor',
-                                tag=ui.BTN_SENSOR_SETUP,
-                                callback=lambda: self._open_config_dialog(ui.CONFIG_TAB_SENSORS),
-                                width=-1,
-                            )
+                        # Sensor and Charts share one row: two equal columns,
+                        # each button fills its column.
+                        with dpg.table(header_row=False, policy=dpg.mvTable_SizingStretchSame,
+                                       pad_outerX=False):
+                            dpg.add_table_column()
+                            dpg.add_table_column()
+                            with dpg.table_row():
+                                dpg.add_button(
+                                    label=f'{icons.IC["sensors"]}  Sensor',
+                                    tag=ui.BTN_SENSOR_SETUP,
+                                    callback=lambda: self._open_config_dialog(ui.CONFIG_TAB_SENSORS),
+                                    width=-1,
+                                )
+                                dpg.add_button(
+                                    label=f'{icons.IC["settings"]}  Charts', tag=ui.BTN_CHARTS_SETUP,
+                                    callback=lambda: self._open_config_dialog(ui.CONFIG_TAB_CHARTS),
+                                    width=-1,
+                                )
                         dpg.add_separator()
                         with dpg.group(tag=ui.CONN_CHANNEL_SUMMARY):
                             pass
@@ -4287,10 +4298,6 @@ class GUI:
                                 dpg.add_theme_color(dpg.mvPlotCol_MarkerOutline, color, category=dpg.mvThemeCat_Plots)
                         self._peak_themes.append(pt)
 
-                    dpg.add_button(
-                        label=f'{icons.IC["settings"]}  Charts', tag=ui.BTN_CHARTS_SETUP,
-                        callback=lambda: self._open_config_dialog(ui.CONFIG_TAB_CHARTS),
-                    )
                     # One tab for each chart of the layout in effect.
                     # ChartsView.rebuild() fills it.
                     dpg.add_tab_bar(tag=ui.MAIN_CHART_TAB_BAR,

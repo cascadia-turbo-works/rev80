@@ -129,6 +129,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   the installed Windows program has no console.
 
 #### Changed
+- **The Charts button is on the Channels card.** It shares a row with the
+  Sensor button, in two equal columns. The line above the chart tabs is
+  gone, so the charts get its height.
 - **Each data file is read at exactly its own version.** Rev80 reads
   measurement files of version 6 and sessions of version 7 only.
   `check_file_version(f, kind)` raises `FileVersionError` for an older or a
