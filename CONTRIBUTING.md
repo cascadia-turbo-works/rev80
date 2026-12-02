@@ -2102,10 +2102,13 @@ band, and so the envelope axis, the same from frame to frame.
 `threading.Timer` for each displayed frame, because it changes a dearpygui
 widget from another thread. Rule: no dearpygui call off the render thread.
 
-**Peak display cap.** `gui_charts.DEFAULT_PEAK_DISPLAY_CAP` = 50 limits the table and
-the plot markers only; `rev80.peaks` selects the lines. The value comes from
-the corpus counts at the default threshold (E12.1), so in the normal case
-nothing is hidden.
+**Peak count.** `AcquisitionSettings.peak_count` (default
+`peaks.DEFAULT_PEAK_COUNT` = 50) limits a peaks table and the peaks stored
+for each monitor capture; `rev80.peaks` selects the lines. The value comes
+from the corpus counts at the default threshold (E12.1), so in the normal
+case nothing is left out. The spectrum chart has no peak markers: a marker
+series has no legend entry, so a trace hidden from the legend left its
+markers on the plot.
 
 ### E20. Speed gate
 

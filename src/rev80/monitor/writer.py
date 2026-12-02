@@ -9,6 +9,7 @@ import h5py
 
 import rev80
 from rev80.monitor.session import MonitorSession
+from rev80.peaks import DEFAULT_PEAK_COUNT
 
 log = rev80.get_logger(__name__)
 
@@ -48,8 +49,12 @@ def _h5_compression(session: MonitorSession) -> tuple[str | None, int | None]:
     return compression, session.compression_level
 
 
-def _compute_overall_peaks(results: list) -> tuple[str, str, str, str]:
+def _compute_overall_peaks(results: list, peak_count: int = DEFAULT_PEAK_COUNT
+                           ) -> tuple[str, str, str, str]:
     """Return (overall_json, peaks_json, band_json, scalars_json) from ChannelResults.
+
+    `peaks_json` holds the `peak_count` largest peaks of each channel: the
+    acquisition setting that the peaks tables also use.
 
     The band is stored beside the overall, because an overall is comparable
     only with an overall measured over the same band.
@@ -69,12 +74,11 @@ def _compute_overall_peaks(results: list) -> tuple[str, str, str, str]:
             'crest_factor': float(r.crest_factor),
             'kurtosis':     float(r.kurtosis),
         }
-        top10 = [
+        peaks[str(r.channel)] = [
             (float(r.freq[i]), float(r.spectrum[i]))
-            for i in r.peaks[:10]
+            for i in r.peaks[:max(1, int(peak_count))]
             if i < len(r.freq)
         ]
-        peaks[str(r.channel)] = top10
     return (json.dumps(overall), json.dumps(peaks),
             json.dumps(band), json.dumps(scalars))
 
@@ -259,7 +263,8 @@ class MonitorWriterThread:
         results       = item.get('results', [])
         rel_time      = float(item['rel_time'])
         timestamp_str = item['timestamp']
-        overall_json, peaks_json, band_json, scalars_json = _compute_overall_peaks(results)
+        overall_json, peaks_json, band_json, scalars_json = _compute_overall_peaks(
+            results, session.acq_snapshot.get('peak_count', DEFAULT_PEAK_COUNT))
         compression, compression_opts = _h5_compression(session)
 
         n = self._monitor_count

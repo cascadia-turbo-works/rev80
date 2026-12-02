@@ -39,11 +39,6 @@ log = logging.getLogger(__name__)
 #: Height of one result card in the results column.
 CARD_HEIGHT = 232
 CARD_FIELD_W = 150
-#: Clutter cap on a peaks table and the plot markers. Not a selection rule:
-#: rev80.peaks decides which lines are real. Sized from the corpus counts at
-#: the default threshold (median 40, p90 49, max 61 over 60 channel-spectra),
-#: so in the normal case nothing is hidden.
-DEFAULT_PEAK_DISPLAY_CAP = 50
 # Ratio of a sample rate to the top of its anti-alias-protected band. The
 # same 2.56 as AcquisitionSettings.samplerate = 2.56 x maxfreq: at 25600 Hz
 # raw, the protected band ends at 10 kHz.
@@ -291,14 +286,11 @@ class ChartsView:
             if spec.chart_type == 'spectrum':
                 # Vertical marker at the shaft rate. A line's frequency is
                 # diagnostic only relative to 1x.
+                # No peak markers: a marker series has no legend entry, so
+                # hiding a trace from the legend left its peaks on the plot.
+                # The crosshair identifies a line; the cards list the peaks.
                 dpg.add_inf_line_series([], label=f'##onex_{cid}_{ch}',
                                         tag=ui.chart_one_x(cid, ch), parent=y_axis)
-                peaks = ui.chart_peaks(cid, ch)
-                dpg.add_scatter_series([], [], label=f'##peaks_{cid}_{ch}', tag=peaks,
-                                       parent=y_axis)
-                if self.host._peak_themes:
-                    pt = self.host._peak_themes
-                    dpg.bind_item_theme(peaks, pt[ch % len(pt)])
         if spec.chart_type == 'trend' and spec.show_rpm and spec.tach_channel is not None:
             if dpg.does_item_exist(ui.chart_axis(cid, 'y2')):
                 tag = ui.chart_rpm(cid)
@@ -433,25 +425,18 @@ class ChartsView:
         if dpg.does_item_exist(tag):
             dpg.set_value(tag, value)
 
-    @staticmethod
-    def _peak_cap() -> int:
-        tag = ui.FFT_PEAKS_DISPLAY_COUNT
-        value = dpg.get_value(tag) if dpg.does_item_exist(tag) else None
-        return max(1, int(value or DEFAULT_PEAK_DISPLAY_CAP))
+    def _peak_cap(self) -> int:
+        """The acquisition setting `peak_count`: the most peaks a table shows."""
+        return max(1, int(self.collector.config.peak_count))
 
     def _draw_spectrum(self, spec, views: dict) -> None:
         cid = spec.chart_id
-        cap = self._peak_cap()
         for ch, r in views.items():
             if r is None:
-                for tag in (ui.chart_series(cid, ch), ui.chart_peaks(cid, ch)):
-                    self._set(tag, [[], []])
+                self._set(ui.chart_series(cid, ch), [[], []])
                 self._set(ui.chart_one_x(cid, ch), [[]])
                 continue
             self._set(ui.chart_series(cid, ch), [r.freq.tolist(), r.spectrum.tolist()])
-            top = r.peaks[:cap]
-            self._set(ui.chart_peaks(cid, ch),
-                      [r.freq[top].tolist(), r.spectrum[top].tolist()] if len(top) else [[], []])
             f_1x = r.one_x_hz
             self._set(ui.chart_one_x(cid, ch), [[float(f_1x)]] if f_1x is not None else [[]])
 
@@ -812,8 +797,7 @@ class ChartsView:
         for spec in self.layout.charts:
             cid = spec.chart_id
             for ch in set(spec.channels):
-                for tag in (ui.chart_series(cid, ch), ui.chart_peaks(cid, ch)):
-                    self._set(tag, [[], []])
+                self._set(ui.chart_series(cid, ch), [[], []])
                 self._set(ui.chart_one_x(cid, ch), [[]])
             self._set(ui.chart_rpm(cid), [[], []])
             if spec.chart_type == 'spectrum':

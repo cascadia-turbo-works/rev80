@@ -11,7 +11,7 @@ import numpy as np
 import rev80
 from rev80 import _profile
 from rev80.gui_charts import (  # noqa: F401 (envelope_search_fmax: re-export)
-    DEFAULT_PEAK_DISPLAY_CAP, ChartsView, envelope_search_fmax,
+    ChartsView, envelope_search_fmax,
 )
 from rev80.gui_charts_tab import ChartsTab
 from rev80 import charts as rev80_charts
@@ -339,7 +339,6 @@ class GUI:
         self._num_channels: int = _DEFAULT_NUM_CHANNELS
         self._channel_themes: list = []
         self._channel_colors: list = list(_CH_COLORS)
-        self._peak_themes: list = []
         self._sect_theme = None
         self._toggle_themes: dict = {}  # 'active'|'waiting'|'idle' → dpg theme
         # Stale-frame watchdog deadline (monotonic seconds), or None when
@@ -1022,16 +1021,6 @@ class GUI:
         """Attach a wrapped hover tooltip to an already-created widget."""
         with dpg.tooltip(parent=target):
             dpg.add_text(text, wrap=wrap)
-
-    def _on_peak_threshold_change(self, sender=None, data=None):
-        """Push the significance threshold into the config and reprocess.
-
-        This is not a display-only setting: it changes which lines are
-        selected, so the frame goes through the views again.
-        """
-        value = float(dpg.get_value(ui.FFT_PEAK_THRESHOLD_DB))
-        self.collector.config.peak_threshold_db = max(0.0, value)
-        self._redraw()
 
     # ------------------------------------------------------------------
     # Connection summary (left panel display)
@@ -2492,6 +2481,9 @@ class GUI:
             dpg.set_value(ui.ACQ_DLG_BAND_PRESET, self._band_preset_label(cfg))
         if dpg.does_item_exist(ui.ACQ_DLG_CACHE_FRAMES):
             dpg.set_value(ui.ACQ_DLG_CACHE_FRAMES, cfg.cache_frames)
+        if dpg.does_item_exist(ui.ACQ_DLG_PEAK_THRESHOLD_DB):
+            dpg.set_value(ui.ACQ_DLG_PEAK_THRESHOLD_DB, cfg.peak_threshold_db)
+            dpg.set_value(ui.ACQ_DLG_PEAK_COUNT, cfg.peak_count)
         self._update_acq_derived()
 
     def _band_suffix(self) -> str:
@@ -2569,6 +2561,9 @@ class GUI:
             n = max(1, int(dpg.get_value(ui.ACQ_DLG_CACHE_FRAMES)))
             cfg.cache_frames = n
             self.collector.resize_frame_cache(n)
+        if dpg.does_item_exist(ui.ACQ_DLG_PEAK_THRESHOLD_DB):
+            cfg.peak_threshold_db = max(0.0, float(dpg.get_value(ui.ACQ_DLG_PEAK_THRESHOLD_DB)))
+            cfg.peak_count = max(1, int(dpg.get_value(ui.ACQ_DLG_PEAK_COUNT)))
 
     def _on_acq_apply(self, sender=None, data=None):
         was_streaming = self.collector.is_streaming
@@ -3288,10 +3283,6 @@ class GUI:
         acq_dict = _cfg.load_acquisition_config().get("acquisition", {})
         if acq_dict:
             self.collector.config = AcquisitionSettings.from_dict(acq_dict)
-        # The peak significance widget lives in the results pane, not in the
-        # config dialog, so nothing else repopulates it when config is reloaded.
-        if dpg.does_item_exist(ui.FFT_PEAK_THRESHOLD_DB):
-            dpg.set_value(ui.FFT_PEAK_THRESHOLD_DB, self.collector.config.peak_threshold_db)
 
         if device_cfg is None:
             if self.collector.sensor is not None:
@@ -3754,6 +3745,45 @@ class GUI:
                                 default_value="hann",
                                 width=_w,
                             )
+
+                            # Peaks: one setting for the GUI, the monitor and headless.
+                            # The primary control is a significance threshold, not a
+                            # top-N count: a top-N list shows only the loudest part of
+                            # the band. See CONTRIBUTING.md, "E12. Peak selection".
+                            dpg.add_separator()
+                            dpg.add_text("Peaks")
+                            _pk_thr = dpg.add_input_float(
+                                label="Peak Sig., dB",
+                                tag=ui.ACQ_DLG_PEAK_THRESHOLD_DB,
+                                default_value=rev80_peaks.DEFAULT_THRESHOLD_DB,
+                                min_value=0.0,
+                                max_value=60.0,
+                                step=0.5,
+                                format="%.1f",
+                                width=_w,
+                            )
+                            _tip(_pk_thr,
+                                 "How far a spectral line must rise above its own local noise "
+                                 "floor before it is reported, in dB.\n\n"
+                                 "The noise floor is estimated per bin, so a line in a quiet "
+                                 "part of the band and a line in a loud one are judged by the "
+                                 "same standard. Every line that passes is reported.\n\n"
+                                 "9.5 dB (3x) is the default. Lower admits more, and below "
+                                 "about 7 dB it admits noise: on pure noise a 6 dB gate reports "
+                                 "38 peaks per 2000 bins where 9.5 dB reports 0.8.")
+                            _pk_cap = dpg.add_input_int(
+                                label="Max Shown",
+                                tag=ui.ACQ_DLG_PEAK_COUNT,
+                                default_value=rev80_peaks.DEFAULT_PEAK_COUNT,
+                                min_value=1,
+                                max_value=500,
+                                width=_w,
+                            )
+                            _tip(_pk_cap,
+                                 "The most peaks shown in a peaks table and on the plot, and "
+                                 "stored for each monitor capture. It hides the smallest of the "
+                                 "lines that passed the significance test; it does not decide "
+                                 "which lines are real.")
 
                     # ── Signal Generator tab ────────────────────────────────
                     with dpg.tab(label="Generate", tag=ui.CONFIG_TAB_SIGGEN):
@@ -4283,20 +4313,11 @@ class GUI:
                 # ── Main column (center — plots) ──────────────────────
                 with dpg.child_window(width=-RESULTS_WIDTH, autosize_y=True, no_scrollbar=True):
                     self._channel_themes = []
-                    self._peak_themes = []
                     for color in _CH_COLORS:
                         with dpg.theme() as t:
                             with dpg.theme_component(dpg.mvLineSeries):
                                 dpg.add_theme_color(dpg.mvPlotCol_Line, color, category=dpg.mvThemeCat_Plots)
                         self._channel_themes.append(t)
-                        with dpg.theme() as pt:
-                            with dpg.theme_component(dpg.mvScatterSeries):
-                                dpg.add_theme_style(
-                                    dpg.mvPlotStyleVar_Marker, dpg.mvPlotMarker_Square, category=dpg.mvThemeCat_Plots
-                                )
-                                dpg.add_theme_color(dpg.mvPlotCol_MarkerFill, color, category=dpg.mvThemeCat_Plots)
-                                dpg.add_theme_color(dpg.mvPlotCol_MarkerOutline, color, category=dpg.mvThemeCat_Plots)
-                        self._peak_themes.append(pt)
 
                     # One tab for each chart of the layout in effect.
                     # ChartsView.rebuild() fills it.
@@ -4325,48 +4346,6 @@ class GUI:
                                 show=False,
                             )
 
-                    dpg.add_spacer(height=4)
-                    # Primary peak control: a significance threshold, not a
-                    # top-N count. A top-N list shows only the loudest part of
-                    # the band. See CONTRIBUTING.md, "E12. Peak selection".
-                    _pk_thr = dpg.add_input_float(
-                        label="Peak Sig., dB",
-                        tag=ui.FFT_PEAK_THRESHOLD_DB,
-                        default_value=rev80_peaks.DEFAULT_THRESHOLD_DB,
-                        min_value=0.0,
-                        max_value=60.0,
-                        step=0.5,
-                        format="%.1f",
-                        callback=self._on_peak_threshold_change,
-                        width=100,
-                    )
-                    self._tooltip(
-                        _pk_thr,
-                        "How far a spectral line must rise above its own local noise "
-                        "floor before it is reported, in dB.\n\n"
-                        "The noise floor is estimated per bin, so a line in a quiet "
-                        "part of the band and a line in a loud one are judged by the "
-                        "same standard. Every line that passes is reported — the peak "
-                        "count is a result, not a setting.\n\n"
-                        "9.5 dB (3x) is the default. Lower admits more, and below "
-                        "about 7 dB it admits noise: on pure noise a 6 dB gate reports "
-                        "38 peaks per 2000 bins where 9.5 dB reports 0.8.",
-                    )
-                    _pk_cap = dpg.add_input_int(
-                        label="Max Shown",
-                        tag=ui.FFT_PEAKS_DISPLAY_COUNT,
-                        default_value=DEFAULT_PEAK_DISPLAY_CAP,
-                        min_value=1,
-                        max_value=500,
-                        callback=self._redraw,
-                        width=100,
-                    )
-                    self._tooltip(
-                        _pk_cap,
-                        "Clutter cap on the table and the plot markers only. It hides "
-                        "the smallest of the lines that already passed the "
-                        "significance test; it does not decide which lines are real.",
-                    )
                     dpg.add_spacer(height=4)
 
                     # Frame metadata card — hidden until first frame arrives

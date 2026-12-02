@@ -129,6 +129,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   the installed Windows program has no console.
 
 #### Changed
+- **Peak settings are acquisition settings, on the Acquisition tab.**
+  **Peak Sig., dB** and **Max Shown** move from the right column to the
+  Acquisition tab of the configuration dialog, and are saved in
+  `acquisition.yaml`. Max Shown is the new setting `peak_count` (default
+  50, `peaks.DEFAULT_PEAK_COUNT`); before, it was a widget only and was not
+  saved. A monitor capture now stores `peak_count` peaks for each channel,
+  not a fixed 10, from the acquisition settings of the session. The
+  threshold change takes effect at Close, with the other acquisition
+  settings, not at once.
+- **No peak markers on the spectrum chart.** A marker series has no legend
+  entry, so hiding a trace from the legend left its peaks on the plot. The
+  crosshair reads a line; the result cards list the peaks.
 - **The Charts button is on the Channels card.** It shares a row with the
   Sensor button, in two equal columns. The line above the chart tabs is
   gone, so the charts get its height.

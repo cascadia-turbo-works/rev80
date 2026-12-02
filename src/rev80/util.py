@@ -502,11 +502,10 @@ class UI_Elements:
     DEVSETUP_DEVICE_LIST_GROUP = 'DEVSETUP_DEVICE_LIST_GROUP'  # device picker rows
     DEVSETUP_CHANNEL_GROUP     = 'DEVSETUP_CHANNEL_GROUP'      # per-channel rows
 
-    # Primary peak control: how far a line must stand out of its own local
-    # noise floor to be reported. FFT_PEAKS_DISPLAY_COUNT only limits how many
-    # rows and plot markers are shown; it does not select peaks.
-    FFT_PEAK_THRESHOLD_DB   = 'FFT_PEAK_THRESHOLD_DB'
-    FFT_PEAKS_DISPLAY_COUNT = 'FFT_PEAK_DISPLAY_COUNT'
+    # Peak settings on the Acquisition tab. The threshold selects the peaks;
+    # the count only limits how many are shown and stored.
+    ACQ_DLG_PEAK_THRESHOLD_DB = 'ACQ_DLG_PEAK_THRESHOLD_DB'
+    ACQ_DLG_PEAK_COUNT        = 'ACQ_DLG_PEAK_COUNT'
 
     # ── Results pane ────────────────────────────────────────────────────────
     CH_WARNINGS_SECTION = 'CH_WARNINGS_SECTION'
@@ -627,10 +626,6 @@ class UI_Elements:
         one alias make dearpygui raise.
         """
         return f'CHART_{cid}_RPM'
-
-    @staticmethod
-    def chart_peaks(cid: str, ch: int) -> str:
-        return f'CHART_{cid}_PEAKS_CH{ch}'
 
     @staticmethod
     def chart_one_x(cid: str, ch: int) -> str:

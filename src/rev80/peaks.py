@@ -37,6 +37,13 @@ PROMINENCE_RATIO: float = 2.0 / 3.0
 #: this many dB.  9.5 dB = 2.99x.
 DEFAULT_THRESHOLD_DB: float = 9.5
 
+#: Default peak count: the most peaks that a peaks table shows and that a
+#: monitor capture stores. Not a selection rule: the threshold decides which
+#: lines are real. Sized from the corpus counts at the default threshold
+#: (median 40, p90 49, max 61 over 60 channel-spectra), so in the normal case
+#: nothing is left out.
+DEFAULT_PEAK_COUNT: int = 50
+
 #: Baseline window, in bins, for the prominence search. Always pass ``wlen``
 #: with ``prominence``: unbounded, the search can reach an unrelated part of
 #: the spectrum. Keep it at 4x ``distance`` or more; 11 bins truncates real

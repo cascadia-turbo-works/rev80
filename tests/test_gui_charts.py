@@ -33,7 +33,6 @@ class _Host:
     def __init__(self, collector):
         self.collector = collector
         self._channel_themes = []
-        self._peak_themes = []
         self._sect_theme = None
         self._channel_colors = [(255, 0, 0, 255), (0, 255, 0, 255)]
         self.redraws = 0

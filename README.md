@@ -272,8 +272,10 @@ and one amplitude mode for all its series. The unit and mode on the Channels tab
 the record unit: what Rev80 stores and trends.
 
 - **Time waveform**: the band-limited waveform in the chart unit.
-- **Spectrum**: the amplitude spectrum from 0 Hz to F_max, with peak
-  markers and a 1x marker when a tachometer reads.
+- **Spectrum**: the amplitude spectrum from 0 Hz to F_max, with a 1x
+  marker when a tachometer reads. It has no peak markers: click a legend
+  entry to hide a trace, and use the crosshair to read a line. The result
+  cards list the peaks.
 - **Trend**: the overall of each channel against time. The axis label shows
   the unit, the amplitude mode and the declared band. Burst trigger times
   show as vertical lines when you load a session. With **Shaft speed** on,
@@ -302,10 +304,6 @@ Rev80 draws its chart at once from the frame on screen.
 **Right column (results):**
 
 - **Channel Warnings**: shows "Overvoltage Ch X" when a channel clips.
-- **Peak Sig., dB**: how far a line must be above its own local noise floor
-  to be a peak. Default 9.5 dB.
-- **Max Shown**: the maximum number of peaks in the table and on the plot
-  (default 50). It does not change which lines are peaks.
 - **Frame** card: capture time, block size (samples), sample rate (the
   achieved raw rate, Hz). It also shows burst and session data when you
   browse a session.
@@ -334,7 +332,7 @@ once, and starts the stream again if it was running.
 | Tachometer | **Channel**, **Polarity**, **Threshold** (adaptive/fixed), **Level (mV)**, **Min ampl. (mV)**, **Rate units**, **Reflector (mm)**, **Pulses/rev**, **Start**/**Stop**, and a live plot of the tach signal. See [Tachometer](#tachometer). |
 | Charts | The chart layout: one row for each chart. See [Charts tab](#charts-tab). |
 | Sensors | **Sensor Library** list, **Add**, **Delete**. For the selected sensor: **Name**, **Source EU**, **Sensitivity (mV/eu)**, **Notes**. |
-| Acquisition | **Freq. Range**, **Freq. Resolution**, **Highpass** and its **Hz**, **Overall Band** with **min** and **max Hz**, **Cache Frames**, **Welch Overlap %**, **FFT Window**. Read-only: **Sample Rate**, **Spectral Lines**, **Acq. Time**, **Rec. Window**, **Memory**. |
+| Acquisition | **Freq. Range**, **Freq. Resolution**, **Highpass** and its **Hz**, **Overall Band** with **min** and **max Hz**, **Cache Frames**, **Welch Overlap %**, **FFT Window**, **Peak Sig., dB**, **Max Shown**. Read-only: **Sample Rate**, **Spectral Lines**, **Acq. Time**, **Rec. Window**, **Memory**. |
 | Generate | Signal generator. See [Signal generator](#signal-generator). |
 | Monitor | Interval, pre-trigger, burst, output and anomaly settings. See [Monitor Mode](#monitor-mode). |
 
@@ -524,9 +522,16 @@ Crest factor and kurtosis are never averaged.
 
 A line is a peak when it is **Peak Sig., dB** above its own local noise
 floor. Rev80 estimates the floor for each bin. A line in a quiet part of the
-band and a line in a loud part are judged the same way. The peak count is a
-result, not a setting.
+band and a line in a loud part are judged the same way. The number of peaks
+found is a result, not a setting.
 
+Both peak settings are on the Acquisition tab of the configuration dialog,
+and are saved in `acquisition.yaml`. The GUI, a monitor recording and
+headless use the same two values.
+
+- **Max Shown** (default 50): the most peaks in a peaks table, and the most
+  peaks stored for each channel of a monitor capture. It hides the smallest
+  of the lines that passed; it does not change which lines are peaks.
 - The default is 9.5 dB (2.99 × the local floor in amplitude).
 - A lower value finds more lines, and more of them are noise.
 - A line more than 40 dB below the largest bin in the band is never a peak.
@@ -1206,6 +1211,7 @@ headless use the same file.
 | `device_wait_s` | s | `null` | YAML only | How long a stream waits for a lost scope. `null` = no limit |
 | `rotation_unit` | | `RPM` | Rate units | `RPM`, `Hz`, `rad/s`, `deg/s` |
 | `peak_threshold_db` | dB | (9.5) | Peak Sig., dB | Peak threshold |
+| `peak_count` | peaks | (50) | Max Shown | Most peaks in a table and in each monitor capture |
 
 Values in parentheses are not in a seeded file. The GUI writes them when it
 saves.

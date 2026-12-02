@@ -7,6 +7,7 @@ import numpy as np
 import rev80
 from rev80 import CHANNEL_ROLES, DEFAULT_CHANNEL_ROLE, DEFAULT_ROTATION_UNIT
 from rev80.config import DEFAULT_CACHE_FRAMES
+from rev80.peaks import DEFAULT_PEAK_COUNT
 from rev80.peaks import DEFAULT_THRESHOLD_DB as PEAK_THRESHOLD_DB_DEFAULT
 
 log = rev80.get_logger(__name__)
@@ -79,6 +80,8 @@ class AcquisitionSettings:
     welch_overlap: float = 0.5     # 0.0–0.95 fraction of nperseg
     # Peak selection: dB above the line's own local noise floor. See rev80.peaks.
     peak_threshold_db: float = PEAK_THRESHOLD_DB_DEFAULT
+    # The most peaks shown in a peaks table and stored for each monitor capture.
+    peak_count: int = DEFAULT_PEAK_COUNT
     # High-pass: applied with state in DataCollector.receive_data; stateless on replay.
     highpass_enabled: bool = True
     # Lower band edge: the response is inside tolerance here. Not the -3 dB
@@ -175,6 +178,7 @@ class AcquisitionSettings:
             'fft_window':       self.fft_window,
             'welch_overlap':    self.welch_overlap,
             'peak_threshold_db': self.peak_threshold_db,
+            'peak_count':       self.peak_count,
             'highpass_enabled': self.highpass_enabled,
             'highpass_fc':      self.highpass_fc,
             # None must survive the round trip: writing the resolved value back
@@ -205,6 +209,7 @@ class AcquisitionSettings:
         if 'fft_window'       in d: obj.fft_window       = str(d['fft_window'])        # noqa: E701
         if 'welch_overlap'    in d: obj.welch_overlap    = float(d['welch_overlap'])   # noqa: E701
         if 'peak_threshold_db' in d: obj.peak_threshold_db = float(d['peak_threshold_db'])  # noqa: E701
+        if 'peak_count'       in d: obj.peak_count       = max(1, int(d['peak_count']))  # noqa: E701
         if 'highpass_enabled' in d: obj.highpass_enabled = bool(d['highpass_enabled']) # noqa: E701
         if 'highpass_fc'      in d: obj.highpass_fc      = float(d['highpass_fc'])     # noqa: E701
         if 'band_fmin'        in d: obj.band_fmin        = _opt_float(d['band_fmin'])  # noqa: E701
