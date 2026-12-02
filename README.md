@@ -340,7 +340,7 @@ once, and starts the stream again if it was running.
 | Device | Detected devices, **Connect** / **Disconnect**, refresh. |
 | Channels | For each channel: **Enable**, **Name**, **Coupling** (AC/DC), **Range** (±10 mV to ±20 V), **Sensor**, **Unit**, **Amplitude** (RMS, 0-P, P-P). A tachometer channel shows read-only. |
 | Tachometer | **Channel**, **Polarity**, **Threshold** (adaptive/fixed), **Level (mV)**, **Min ampl. (mV)**, **Rate units**, **Reflector (mm)**, **Pulses/rev**, **Start**/**Stop**, and a live plot of the tach signal. See [Tachometer](#tachometer). |
-| Charts | The chart layout: one row for each chart. See [Charts tab](#charts-tab). |
+| Charts | The chart layout: the panes (charts and summaries) and the pages. See [Charts tab](#charts-tab). |
 | Sensors | **Sensor Library** list, **Add**, **Delete**. For the selected sensor: **Name**, **Source EU**, **Sensitivity (mV/eu)**, **Notes**. |
 | Acquisition | **Freq. Range**, **Freq. Resolution**, **Highpass** and its **Hz**, **Overall Band** with **min** and **max Hz**, **Cache Frames**, **Welch Overlap %**, **FFT Window**, **Peak Sig., dB**, **Max Shown**. Read-only: **Sample Rate**, **Spectral Lines**, **Acq. Time**, **Rec. Window**, **Memory**. |
 | Generate | Signal generator. See [Signal generator](#signal-generator). |
@@ -351,21 +351,46 @@ Settings with no widget are in the YAML files only. See
 
 ### Charts tab
 
-The Charts tab sets which channels show on which chart, in which unit. The
-table has one row for each chart, in the order of the main-window tabs:
+The Charts tab sets which channels show on which pane, in which unit, and
+where each pane is. It has two sub-tabs.
+
+**Charts** has one row for each pane:
 
 | Column | Content |
 |---|---|
-| **-** | Removes the chart. The last chart cannot be removed. |
-| Type | Time waveform, Spectrum, Trend, Envelope or XY. |
-| Name | The tab label. |
+| **-** | Removes the pane. The last pane cannot be removed. |
+| Type | Time waveform, Spectrum, Trend, Envelope, XY or Summary. |
+| Name | The plot title, and the name in the frame lists. |
 | Channels | One checkbox for each vibration channel, in the channel colour. An XY chart has an **X** and a **Y** channel and **Swap**. |
-| Unit | The unit and amplitude mode of every series on the chart. |
-| Options | Trend: **Shaft speed** on a second y axis, and the tachometer channel. Spectrum: **Average**, the number of frames, and the time that they cover. |
+| Unit | The unit and amplitude mode of every series on the chart. A Summary shows "Record unit": each card uses its channel's record unit and mode. |
+| Options | Trend: **Shaft speed** on a second y axis, and the tachometer channel. Spectrum and Summary: **Average**, the number of frames, and the time that they cover. |
 
-To add a chart, select its type below the table and click **+**. A new
-chart has the record unit of the first vibration channel and every channel
-that can show that unit. An Envelope chart has the sensor unit, 0-P.
+To add a pane, select its type below the table and click **+**. The new
+pane goes to the first empty frame of the page selected on the Pages
+sub-tab; with no empty frame it is not on a page. The status line says
+where it went. A new chart has the record unit of the first vibration
+channel and every channel that can show that unit. An Envelope chart has
+the sensor unit, 0-P. A new Summary has every vibration channel.
+
+**Pages** edits the pages, in the order of the main-window tabs:
+
+- Left: the page list. **+** adds an empty page, **-** removes the
+  selected page, **Up** and **Down** move it. **Name** renames it. The last
+  page cannot be removed.
+- Right: the **Preset** of the selected page and a copy of the page at the
+  same ratios. Each frame has a list: "(empty)" and every pane by name and
+  type.
+- Below: "Not on a page", the panes that are in no frame. They are kept,
+  with their settings, but not shown.
+
+Three rules keep the panes:
+
+- A pane is in one frame at most. Select a placed pane for another frame
+  and it moves; its old frame becomes empty. The status line says so.
+- Nothing is lost. A preset with fewer frames, a removed page, or a pane
+  put over another sends the panes that no longer have a frame to "Not on
+  a page". The status line names them.
+- A new pane goes to the first empty frame of the selected page.
 
 The unit list has only the units that every checked channel can show: the
 sensor unit and the units within two integration steps of it. A channel

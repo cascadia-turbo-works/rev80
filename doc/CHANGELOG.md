@@ -30,6 +30,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   off it is the record result of the frame. The cards reflow to the pane
   width: as many columns as whole cards (300 px) fit.
 
+- **Pages sub-tab in the Charts tab.** A page list (add, remove, move,
+  rename), the preset of the selected page, and a copy of the page with a
+  pane list in each frame; "Not on a page" below. The status line says
+  when a pane moves from another frame, and which panes a smaller preset,
+  a removed page or a replaced frame sends to no page. The Charts sub-tab
+  has the Summary type, with averaging and no unit column. A new pane goes
+  to the first empty frame of the selected page.
+
 #### Changed
 - **The result cards left the spectrum chart and the right column.** A
   summary is drawn only while it is on screen; before, the cards of every

@@ -1,9 +1,13 @@
 """The Charts tab of the configuration dialog: edit the chart layout.
 
-One table row for each chart: remove, type, name, channels, unit and
-options. Below the table: a type combo and an add button. The rules of an
-edit (which units, which channels, a new chart) are pure functions in
-`rev80.charts`; this module holds the widgets only.
+Two sub-tabs. **Charts**: one table row for each pane (a chart or a
+summary): remove, type, name, channels, unit and options; below the table a
+type combo and an add button. **Pages**: the page list (add, remove, move,
+rename), the preset of the selected page and a copy of the page with one
+pane combo in each frame, and the panes that are on no page. The rules of
+an edit (which units, which channels, a new pane, a pane in one frame at
+most, no pane lost) are pure functions in `rev80.charts`; this module holds
+the widgets only.
 
 Edits go to a working copy. The dialog's Close calls `apply()`: the copy
 becomes the layout in effect (`collector.chart_set`). With a device
@@ -29,6 +33,7 @@ import dearpygui.dearpygui as dpg
 import rev80
 from rev80 import charts as rev80_charts
 from rev80 import config as _cfg
+from rev80 import gui_pages
 from rev80.util import UI_Elements as ui
 
 log = logging.getLogger(__name__)
@@ -37,6 +42,11 @@ _NAME_W = 140
 _UNIT_W = 110
 _XY_W = 110
 _N_W = 90
+_PAGE_LIST_W = 200
+_PRESET_W = 180
+#: Space under the page copy for the "Not on a page" line and the status.
+_PAGES_FOOTER_H = 70
+EMPTY_LABEL = '(empty)'
 
 
 def _c(key: str, alpha: int = 255) -> tuple:
@@ -55,6 +65,12 @@ class ChartsTab:
         # one source must never reach another, or charts.yaml.
         self._source = None
         self._check_themes: dict[int, int] = {}
+        # The page that the Pages sub-tab shows.
+        self.page_id: str | None = None
+        # The rows of the page copy, and a watch that splits them again
+        # when the dialog has measured (or resized) the copy.
+        self._preview_rows: list = []
+        self._watch = gui_pages.SizeWatch()
 
     @property
     def collector(self):
@@ -66,30 +82,81 @@ class ChartsTab:
 
     def build(self) -> None:
         """The static widgets. Call inside the tab of the dialog."""
-        dpg.add_text("Charts on the main window, in tab order")
+        with dpg.group(horizontal=True):
+            dpg.add_button(label="Use for live data", tag=ui.CHARTS_TAB_USE_LIVE,
+                           callback=lambda: self.use_for_live_data(), show=False)
+            dpg.add_text("", tag=ui.CHARTS_TAB_STATUS, color=_c('ON_SURFACE'), wrap=0)
+        self.host._tooltip(ui.CHARTS_TAB_USE_LIVE,
+                           "No device is connected: Close changes the layout on "
+                           "screen only. This button also saves the layout for "
+                           "live data (charts.yaml).")
+        with dpg.tab_bar(tag=ui.CHARTS_TAB_SUBTABS):
+            with dpg.tab(label="Charts", tag=ui.CHARTS_SUBTAB_CHARTS):
+                self._build_charts_subtab()
+            with dpg.tab(label="Pages", tag=ui.CHARTS_SUBTAB_PAGES):
+                self._build_pages_subtab()
+
+    def _build_charts_subtab(self) -> None:
+        dpg.add_text("Panes: charts and summaries. Place them on pages in the Pages tab.")
         dpg.add_separator()
         dpg.add_group(tag=ui.CHARTS_TAB_TABLE_GROUP)
         dpg.add_spacer(height=6)
         with dpg.group(horizontal=True):
             dpg.add_combo(
-                [rev80_charts.CHART_TYPE_LABELS[t] for t in rev80_charts.CHART_TYPES
-                 if t != 'summary'],
+                [rev80_charts.CHART_TYPE_LABELS[t] for t in rev80_charts.CHART_TYPES],
                 default_value=rev80_charts.CHART_TYPE_LABELS['spectrum'],
                 tag=ui.CHARTS_TAB_ADD_TYPE, width=160)
             dpg.add_button(label="+", tag=ui.CHARTS_TAB_ADD, width=30,
                            callback=lambda: self.add_chart(self._add_type()))
-            dpg.add_spacer(width=20)
-            dpg.add_button(label="Use for live data", tag=ui.CHARTS_TAB_USE_LIVE,
-                           callback=lambda: self.use_for_live_data(), show=False)
-        self.host._tooltip(ui.CHARTS_TAB_USE_LIVE,
-                           "No device is connected: Close changes the layout on "
-                           "screen only. This button also saves the layout for "
-                           "live data (charts.yaml).")
-        dpg.add_text("", tag=ui.CHARTS_TAB_STATUS, color=_c('ON_SURFACE'))
+        self.host._tooltip(ui.CHARTS_TAB_ADD,
+                           "Add a pane. It goes to the first empty frame of the page "
+                           "selected in the Pages tab, else to \"Not on a page\".")
+
+    def _build_pages_subtab(self) -> None:
+        with dpg.group(horizontal=True):
+            with dpg.group(width=_PAGE_LIST_W):
+                dpg.add_text("Pages, in tab order")
+                with dpg.child_window(width=_PAGE_LIST_W, height=-_PAGES_FOOTER_H - 60,
+                                      border=True):
+                    dpg.add_group(tag=ui.PAGES_LIST)
+                with dpg.group(horizontal=True):
+                    dpg.add_button(label="+", tag=ui.PAGES_ADD, width=30,
+                                   callback=lambda: self.add_page())
+                    dpg.add_button(label="-", tag=ui.PAGES_REMOVE, width=30,
+                                   callback=lambda: self.remove_page())
+                    dpg.add_button(label="Up", tag=ui.PAGES_UP,
+                                   callback=lambda: self.move_page(-1))
+                    dpg.add_button(label="Down", tag=ui.PAGES_DOWN,
+                                   callback=lambda: self.move_page(1))
+                dpg.add_input_text(label="Name", tag=ui.PAGES_NAME, width=_PAGE_LIST_W - 50,
+                                   callback=lambda s, a: self.rename_page(a))
+            with dpg.group():
+                with dpg.group(horizontal=True):
+                    dpg.add_text("Preset")
+                    dpg.add_combo(list(rev80_charts.PRESETS), tag=ui.PAGES_PRESET,
+                                  width=_PRESET_W,
+                                  callback=lambda s, a: self.set_preset(a))
+                self.host._tooltip(ui.PAGES_PRESET,
+                                   "How the page is split. A preset with fewer frames "
+                                   "keeps the panes of the other frames: they go to "
+                                   "\"Not on a page\".")
+                # The copy fills the rest of the tab, less the footer: its
+                # rows split its measured height (gui_pages).
+                dpg.add_child_window(tag=ui.PAGES_PREVIEW, height=-_PAGES_FOOTER_H,
+                                     border=False, no_scrollbar=True)
+        dpg.add_text("", tag=ui.PAGES_UNPLACED, color=_c('MUTED'), wrap=0)
 
     def populate(self) -> None:
-        """A new working copy from the layout in effect. Call when the dialog opens."""
-        self.working = self.collector.chart_layout()
+        """A new working copy from the layout in effect. Call when the dialog opens.
+
+        A layout with no pages (made in code) gets the pages it shows: one
+        for each pane. That is not an edit.
+        """
+        layout = self.collector.chart_layout()
+        if not layout.pages:
+            layout = rev80_charts.ChartSet(layout.charts, layout.effective_pages())
+        self.working = layout
+        self.page_id = layout.pages[0].page_id if layout.pages else None
         self.edited = False
         self._source = self.collector
         self._status("")
@@ -105,6 +172,7 @@ class ChartsTab:
         if dpg.does_item_exist(ui.CHARTS_TAB_USE_LIVE):
             dpg.configure_item(ui.CHARTS_TAB_USE_LIVE,
                                show=not self.host._live_data_on_screen())
+        self._refresh_pages()
         dpg.delete_item(ui.CHARTS_TAB_TABLE_GROUP, children_only=True)
         roles, eus = self._channel_context()
         with dpg.table(parent=ui.CHARTS_TAB_TABLE_GROUP, header_row=True,
@@ -112,10 +180,8 @@ class ChartsTab:
                        policy=dpg.mvTable_SizingFixedFit):
             for label in ('', 'Type', 'Name', 'Channels', 'Unit', 'Options'):
                 dpg.add_table_column(label=label)
-            # A summary pane has no row yet (chart pages, P2): it keeps its settings.
             for spec in self.working.charts:
-                if spec.chart_type != 'summary':
-                    self._build_row(spec, roles, eus)
+                self._build_row(spec, roles, eus)
         if not self.working.charts:
             dpg.add_text("No chart. Select a type and click +.",
                          parent=ui.CHARTS_TAB_TABLE_GROUP, color=_c('YELLOW'))
@@ -172,12 +238,14 @@ class ChartsTab:
         return self.working.chart(cid)
 
     def add_chart(self, chart_type: str) -> None:
+        """A new pane, in the first empty frame of the selected page, else on no page."""
         roles, eus = self._channel_context()
         spec = rev80_charts.new_chart(self.working, chart_type, roles, eus,
                                       self.collector.default_view_of)
-        self.working = self.working.with_chart(spec)
+        self.working = self.working.with_new_chart(spec, self.page_id)
         self.edited = True
         self.refresh()
+        self._status(self._where(spec.chart_id, f'{spec.name} added'))
 
     def remove_chart(self, cid: str) -> None:
         if len(self.working.charts) <= 1:
@@ -185,6 +253,96 @@ class ChartsTab:
         self.working = self.working.without(cid)
         self.edited = True
         self.refresh()
+
+    # -- pages -------------------------------------------------------------
+
+    def _page(self):
+        return self.working.page(self.page_id) if self.page_id else None
+
+    def _page_label(self, pid: str) -> str:
+        page = self.working.page(pid)
+        n = self.working.pages.index(page) + 1
+        return f'{n}. {page.name}'
+
+    def _where(self, cid: str, what: str) -> str:
+        """'<what>: page "Main", frame 2' or '<what>: not on a page'."""
+        loc = self.working.location(cid)
+        if loc is None:
+            return f'{what}: not on a page'
+        return f'{what}: page "{self.working.page(loc[0]).name}", frame {loc[1] + 1}'
+
+    def select_page(self, pid: str) -> None:
+        self.page_id = pid
+        self._refresh_pages()
+
+    def add_page(self) -> None:
+        n = len(self.working.pages) + 1
+        self.working = self.working.with_new_page(f'Page {n}')
+        self.page_id = self.working.pages[-1].page_id
+        self.edited = True
+        self.refresh()
+
+    def remove_page(self) -> None:
+        """Remove the selected page; its panes go to no page. The last page stays."""
+        page = self._page()
+        if page is None or len(self.working.pages) <= 1:
+            return
+        names = [self.working.chart(c).name for c in page.frames if c is not None]
+        i = self.working.pages.index(page)
+        self.working = self.working.without_page(page.page_id)
+        self.page_id = self.working.pages[max(0, i - 1)].page_id
+        self.edited = True
+        self.refresh()
+        if names:
+            self._status(f'Not on a page now: {", ".join(names)}')
+
+    def move_page(self, step: int) -> None:
+        if self._page() is None:
+            return
+        self.working = self.working.moved_page(self.page_id, step)
+        self.edited = True
+        self._refresh_pages()
+
+    def rename_page(self, name: str) -> None:
+        # Only the list label changes: a rebuild of the field takes its focus.
+        page = self._page()
+        if page is None:
+            return
+        self.working = self.working.renamed_page(page.page_id, name.strip() or page.name)
+        self.edited = True
+        tag = ui.pages_item(page.page_id)
+        if dpg.does_item_exist(tag):
+            dpg.configure_item(tag, label=self._page_label(page.page_id))
+
+    def set_preset(self, preset: str) -> None:
+        page = self._page()
+        if page is None or preset == page.preset:
+            return
+        before = {c.chart_id for c in self.working.unplaced()}
+        self.working = self.working.with_preset(page.page_id, preset)
+        self.edited = True
+        self._refresh_pages()
+        moved = [c.name for c in self.working.unplaced() if c.chart_id not in before]
+        self._status(f'Not on a page now: {", ".join(moved)}' if moved else '')
+
+    def set_frame(self, frame: int, cid: str | None) -> None:
+        """`cid` (None: empty) in `frame` of the selected page. A placed pane moves."""
+        page = self._page()
+        if page is None:
+            return
+        old = self.working.location(cid) if cid is not None else None
+        out = page.frames[frame]
+        self.working = self.working.place(page.page_id, frame, cid)
+        self.edited = True
+        self._refresh_pages()
+        notes = []
+        if old is not None and old != (page.page_id, frame):
+            src = self.working.page(old[0]).name
+            notes.append(f'{self.working.chart(cid).name} moved from page "{src}", '
+                         f'frame {old[1] + 1}; that frame is empty now')
+        if out is not None and out != cid:
+            notes.append(f'{self.working.chart(out).name} is not on a page now')
+        self._status('. '.join(notes))
 
     def set_name(self, cid: str, name: str) -> None:
         # No refresh: a rebuild of the table takes the focus from the field.
@@ -231,6 +389,79 @@ class ChartsTab:
             dpg.set_value(tag, self._window_text(n))
 
     # ------------------------------------------------------------------
+    # Pages sub-tab widgets
+    # ------------------------------------------------------------------
+
+    def _pane_labels(self) -> dict[str, str]:
+        """{chart_id: combo label}: 'Name (Type)', with the id when a label repeats."""
+        base = {c.chart_id: f'{c.name} ({rev80_charts.CHART_TYPE_LABELS[c.chart_type]})'
+                for c in self.working.charts}
+        values = list(base.values())
+        return {cid: (f'{label} [{cid}]' if values.count(label) > 1 else label)
+                for cid, label in base.items()}
+
+    def _refresh_pages(self) -> None:
+        """Build the page list, the preset, the page copy and the unplaced list again."""
+        if self.working is None or not dpg.does_item_exist(ui.PAGES_LIST):
+            return
+        if self.working.page(self.page_id or '') is None:
+            self.page_id = self.working.pages[0].page_id if self.working.pages else None
+        dpg.delete_item(ui.PAGES_LIST, children_only=True)
+        for p in self.working.pages:
+            dpg.add_selectable(label=self._page_label(p.page_id), tag=ui.pages_item(p.page_id),
+                               parent=ui.PAGES_LIST, default_value=p.page_id == self.page_id,
+                               callback=lambda s, a, u: self.select_page(u),
+                               user_data=p.page_id)
+        page = self._page()
+        n_pages = len(self.working.pages)
+        i = self.working.pages.index(page) if page is not None else -1
+        dpg.configure_item(ui.PAGES_REMOVE, enabled=n_pages > 1)
+        dpg.configure_item(ui.PAGES_UP, enabled=i > 0)
+        dpg.configure_item(ui.PAGES_DOWN, enabled=0 <= i < n_pages - 1)
+        dpg.set_value(ui.PAGES_NAME, page.name if page else '')
+        dpg.set_value(ui.PAGES_PRESET, page.preset if page else '')
+        self._build_preview(page)
+        unplaced = [c.name for c in self.working.unplaced()]
+        dpg.set_value(ui.PAGES_UNPLACED,
+                      'Not on a page: ' + (', '.join(unplaced) if unplaced else 'none'))
+
+    def _build_preview(self, page) -> None:
+        """A copy of the page at its preset ratios, with a pane combo in each frame."""
+        dpg.delete_item(ui.PAGES_PREVIEW, children_only=True)
+        if page is None:
+            return
+        labels = self._pane_labels()
+        by_label = {v: k for k, v in labels.items()}
+        items = [EMPTY_LABEL] + list(labels.values())
+
+        def build_frame(i: int, cell) -> None:
+            cid = page.frames[i]
+            dpg.add_text(f'Frame {i + 1}', parent=cell, color=_c('MUTED'))
+            dpg.add_combo(items, parent=cell, width=-1, tag=ui.pages_frame(i),
+                          default_value=labels.get(cid, EMPTY_LABEL),
+                          callback=lambda s, a, u: self.set_frame(u, by_label.get(a)),
+                          user_data=i)
+
+        host_h = dpg.get_item_rect_size(ui.PAGES_PREVIEW)[1]
+        dpg.push_container_stack(ui.PAGES_PREVIEW)
+        try:
+            self._preview_rows = gui_pages.build_grid(ui.PAGES_PREVIEW, page.preset,
+                                                      host_h, build_frame)
+        finally:
+            dpg.pop_container_stack()
+        self._watch.forget()
+
+    def watch_sizes(self) -> None:
+        """Call on each render tick. Splits the page copy again when its size
+        is new and still. Reads one rectangle size; the copy measures 0 while
+        the dialog or the Pages sub-tab is closed."""
+        if not self._preview_rows or not dpg.does_item_exist(ui.PAGES_PREVIEW):
+            return
+        size = self._watch.poll('preview', dpg.get_item_rect_size(ui.PAGES_PREVIEW))
+        if size is not None:
+            gui_pages.fit_rows(self._preview_rows, size[1])
+
+    # ------------------------------------------------------------------
     # Rows
     # ------------------------------------------------------------------
 
@@ -250,10 +481,18 @@ class ChartsTab:
                     self._build_xy_selectors(spec, roles)
                 else:
                     self._build_channel_checks(spec, roles, eus)
-            dpg.add_combo(rev80_charts.unit_choices(spec, roles, eus),
-                          default_value=rev80_charts.unit_label(spec.unit, spec.amplitude_mode),
-                          tag=ui.charts_row(cid, 'unit'), width=_UNIT_W,
-                          callback=lambda s, a: self.set_unit(cid, a))
+            if rev80_charts.has_unit(spec.chart_type):
+                dpg.add_combo(rev80_charts.unit_choices(spec, roles, eus),
+                              default_value=rev80_charts.unit_label(spec.unit,
+                                                                    spec.amplitude_mode),
+                              tag=ui.charts_row(cid, 'unit'), width=_UNIT_W,
+                              callback=lambda s, a: self.set_unit(cid, a))
+            else:
+                t = dpg.add_text("Record unit", tag=ui.charts_row(cid, 'unit'),
+                                 color=_c('MUTED'))
+                self.host._tooltip(t, "Each card shows its channel in the channel's record "
+                                      "unit and mode (Channels tab), so channels with "
+                                      "different units can share a summary.")
             with dpg.group():
                 self._build_options(spec)
 
@@ -323,7 +562,7 @@ class ChartsTab:
             if not tachs:
                 self.host._tooltip(ui.charts_row(cid, 'rpm'),
                                    "No tachometer channel. Set one up on the Tachometer tab.")
-        elif spec.chart_type == 'spectrum':
+        elif spec.chart_type in ('spectrum', 'summary'):
             with dpg.group(horizontal=True):
                 dpg.add_checkbox(label="Average", default_value=spec.averaging,
                                  tag=ui.charts_row(cid, 'avg'),

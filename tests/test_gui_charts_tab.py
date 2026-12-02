@@ -240,3 +240,131 @@ def test_populate_clears_the_status(tab):
     assert dpg.get_value(ui.CHARTS_TAB_STATUS)
     tab.populate()
     assert dpg.get_value(ui.CHARTS_TAB_STATUS) == ''
+
+
+# ---------------------------------------------------------------------------
+# Pages sub-tab
+# ---------------------------------------------------------------------------
+
+def _paged_tab(t, pages):
+    t.collector.chart_set = ChartSet(_layout().charts, pages)
+    t.populate()
+
+
+def _frame_values(n):
+    return [dpg.get_value(ui.pages_frame(i)) for i in range(n)]
+
+
+def test_a_layout_with_no_pages_gets_one_page_for_each_pane_and_is_not_edited(tab):
+    assert [p.frames for p in tab.working.pages] == [('c1',), ('c2',), ('c3',)]
+    assert not tab.edited
+
+
+def test_one_combo_for_each_frame_of_the_selected_page(tab):
+    _paged_tab(tab, (charts.PageSpec('p1', 'Main', '2x2', ('c2', None, 'c1', None)),))
+    assert _frame_values(4) == ['Spectrum (Spectrum)', '(empty)', 'Waveform (Time waveform)',
+                                '(empty)']
+    assert not dpg.does_item_exist(ui.pages_frame(4))
+
+
+def test_rule_1_a_placed_pane_moves_and_the_status_says_so(tab):
+    _paged_tab(tab, (charts.PageSpec('p1', 'Main', '2x2', ('c2', None, None, None)),))
+    tab.set_frame(3, 'c2')
+    assert tab.working.page('p1').frames == (None, None, None, 'c2')
+    assert _frame_values(4)[0] == '(empty)'
+    status = dpg.get_value(ui.CHARTS_TAB_STATUS)
+    assert 'Spectrum moved from page "Main", frame 1' in status
+    assert tab.edited
+
+
+def test_a_pane_put_over_another_sends_that_one_to_no_page(tab):
+    _paged_tab(tab, (charts.PageSpec('p1', 'Main', '2 stacked', ('c1', 'c2')),))
+    tab.set_frame(0, 'c3')
+    assert [c.chart_id for c in tab.working.unplaced()] == ['c1']
+    assert 'Waveform is not on a page now' in dpg.get_value(ui.CHARTS_TAB_STATUS)
+    assert 'Waveform' in dpg.get_value(ui.PAGES_UNPLACED)
+
+
+def test_a_smaller_preset_sends_panes_to_not_on_a_page(tab):
+    _paged_tab(tab, (charts.PageSpec('p1', 'Main', '2x2', ('c1', 'c2', 'c3', None)),))
+    tab.set_preset('2 stacked')
+    assert tab.working.page('p1').frames == ('c1', 'c2')
+    assert len(tab.working.charts) == 3
+    assert dpg.get_value(ui.CHARTS_TAB_STATUS) == 'Not on a page now: Orbit'
+    assert dpg.get_value(ui.PAGES_UNPLACED) == 'Not on a page: Orbit'
+    assert not dpg.does_item_exist(ui.pages_frame(2))
+
+
+def test_add_rename_reorder_and_remove_pages(tab):
+    tab.add_page()
+    pid = tab.page_id
+    assert pid == 'p4' and tab.working.page(pid).frames == (None,)
+    tab.rename_page('Bearings')
+    assert dpg.get_item_label(ui.pages_item(pid)) == '4. Bearings'
+    tab.move_page(-1)
+    assert [p.page_id for p in tab.working.pages] == ['p1', 'p2', 'p4', 'p3']
+    tab.select_page('p2')
+    tab.remove_page()
+    assert [p.page_id for p in tab.working.pages] == ['p1', 'p4', 'p3']
+    assert [c.chart_id for c in tab.working.unplaced()] == ['c2']
+    assert 'Not on a page now: Spectrum' == dpg.get_value(ui.CHARTS_TAB_STATUS)
+    assert tab.page_id == 'p1'
+
+
+def test_the_last_page_cannot_be_removed(tab):
+    _paged_tab(tab, (charts.PageSpec('p1', 'Main', '1', ('c1',)),))
+    assert dpg.get_item_configuration(ui.PAGES_REMOVE)['enabled'] is False
+    tab.remove_page()
+    assert len(tab.working.pages) == 1
+
+
+def test_a_new_pane_goes_to_the_selected_page_and_the_status_says_where(tab):
+    _paged_tab(tab, (charts.PageSpec('p1', 'A', '1', ('c1',)),
+                     charts.PageSpec('p2', 'B', '2 stacked', ('c2', None))))
+    tab.select_page('p2')
+    tab.add_chart('summary')
+    new = tab.working.charts[-1]
+    assert tab.working.location(new.chart_id) == ('p2', 1)
+    assert dpg.get_value(ui.CHARTS_TAB_STATUS) == 'Summary added: page "B", frame 2'
+
+
+def test_a_new_pane_with_no_empty_frame_is_on_no_page(tab):
+    _paged_tab(tab, (charts.PageSpec('p1', 'A', '1', ('c1',)),))
+    tab.add_chart('trend')
+    assert dpg.get_value(ui.CHARTS_TAB_STATUS).endswith(': not on a page')
+
+
+def test_a_summary_row_has_no_unit_combo_and_has_averaging(tab):
+    tab.add_chart('summary')
+    cid = tab.working.charts[-1].chart_id
+    assert dpg.get_item_type(ui.charts_row(cid, 'unit')) == 'mvAppItemType::mvText'
+    assert dpg.does_item_exist(ui.charts_row(cid, 'avg'))
+    # Every vibration channel can be checked, whatever its unit.
+    assert dpg.get_item_configuration(ui.charts_row_ch(cid, 1))['enabled'] is True
+
+
+def test_close_with_live_data_saves_the_pages(tab, cfg_home):
+    _paged_tab(tab, (charts.PageSpec('p1', 'Main', '2x2', ('c1', None, None, None)),))
+    tab.set_frame(1, 'c2')
+    assert tab.apply()
+    saved, ok = charts.load_chart_set(cfg_home, lambda: ChartSet(()))
+    assert ok and saved.page('p1').frames == ('c1', 'c2', None, None)
+
+
+def test_close_with_a_file_does_not_save_the_pages(tab, cfg_home):
+    tab.host.live = False
+    tab.set_frame(0, 'c2')
+    assert tab.apply()
+    assert not cfg_home.exists()
+
+
+def test_the_page_copy_is_split_again_once_measured(tab, monkeypatch):
+    _paged_tab(tab, (charts.PageSpec('p1', 'Main', '3 stacked 1:2:1', ('c1', 'c2', 'c3')),))
+    from rev80 import gui_pages
+    clock = iter([0.0, 1.0])
+    tab._watch = gui_pages.SizeWatch(0.3, lambda: next(clock))
+    monkeypatch.setattr(dpg, 'get_item_rect_size', lambda item: [600, 500])
+    tab.watch_sizes()
+    tab.watch_sizes()
+    heights = [dpg.get_item_configuration(r)['height'] for r, _ in tab._preview_rows]
+    assert heights == gui_pages.split_heights(500, [1, 2, 1])

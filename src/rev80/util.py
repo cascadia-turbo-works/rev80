@@ -361,6 +361,29 @@ class UI_Elements:
     CHARTS_TAB_ADD       = 'CHARTS_TAB_ADD'
     CHARTS_TAB_USE_LIVE  = 'CHARTS_TAB_USE_LIVE'
     CHARTS_TAB_STATUS    = 'CHARTS_TAB_STATUS'
+    CHARTS_TAB_SUBTABS   = 'CHARTS_TAB_SUBTABS'
+    CHARTS_SUBTAB_CHARTS = 'CHARTS_SUBTAB_CHARTS'
+    CHARTS_SUBTAB_PAGES  = 'CHARTS_SUBTAB_PAGES'
+    # Pages sub-tab
+    PAGES_LIST           = 'PAGES_LIST'          # the group of page selectables
+    PAGES_ADD            = 'PAGES_ADD'
+    PAGES_REMOVE         = 'PAGES_REMOVE'
+    PAGES_UP             = 'PAGES_UP'
+    PAGES_DOWN           = 'PAGES_DOWN'
+    PAGES_NAME           = 'PAGES_NAME'
+    PAGES_PRESET         = 'PAGES_PRESET'
+    PAGES_PREVIEW        = 'PAGES_PREVIEW'       # the copy of the selected page
+    PAGES_UNPLACED       = 'PAGES_UNPLACED'      # the "Not on a page" text
+
+    @staticmethod
+    def pages_item(pid: str) -> str:
+        """The selectable of a page in the page list."""
+        return f'PAGES_ITEM_{pid}'
+
+    @staticmethod
+    def pages_frame(i: int) -> str:
+        """The pane combo of frame `i` of the selected page."""
+        return f'PAGES_FRAME_{i}'
 
     @staticmethod
     def charts_row(cid: str, part: str) -> str:

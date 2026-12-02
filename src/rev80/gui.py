@@ -4574,6 +4574,7 @@ class GUI:
                 with _profile.timed(_profile.GUI_FRAME):
                     self._poll_new_frames()
                     self._charts.watch_sizes()
+                    self._charts_tab.watch_sizes()
                     with _profile.timed(_profile.GUI_RENDER):
                         dpg.render_dearpygui_frame()
                 self._note_render_success()
