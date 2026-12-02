@@ -39,6 +39,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   to the first empty frame of the selected page.
 
 #### Changed
+- **Two panes: controls and charts, 1:4, resizable.** The right column is
+  gone. The Channel Warnings, the Frame card and the tachometer cards are
+  in the left pane, below the Acquisition card, until the menu bar work
+  (R74) gives them a place. The controls pane is no longer a fixed 300 px:
+  it is a share of the window width, and the user can drag the border.
 - **The result cards left the spectrum chart and the right column.** A
   summary is drawn only while it is on screen; before, the cards of every
   spectrum updated on each frame. A layout from before gets a summary

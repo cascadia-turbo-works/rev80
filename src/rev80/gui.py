@@ -47,8 +47,10 @@ ui = rev80.UI_Elements()
 #   until the panel layout is otherwise stable.
 WINDOW_WIDTH = 1500
 WINDOW_HEIGHT = 1000
-CONTROLS_WIDTH = 300
-RESULTS_WIDTH = 300
+# The two main panes, controls and charts, share the window width at
+# these weights; the border between them can be dragged.
+CONTROLS_WEIGHT = 1.0
+CHARTS_WEIGHT = 4.0
 
 # Config dialog dimensions — referenced wherever the dialog is built or positioned
 _DLG_CFG_W = 720
@@ -75,9 +77,6 @@ _DLG_DEVICE_TAB_SPACER = _DLG_CFG_W - 434
 
 _MAX_CHANNELS = 8
 _DEFAULT_NUM_CHANNELS = 4
-# Height of each per-channel result card so 4 cards fit the default window height
-# Width of paired buttons side-by-side in the left control panel
-_BTN_HALF = (CONTROLS_WIDTH - 30) // 2
 
 # Left-panel card heights.  DPG child_window has no shrink-to-content mode:
 # autosize_y=True fills the parent rather than the content.  Heights must be
@@ -4071,345 +4070,355 @@ class GUI:
 
         # ── Main window ────────────────────────────────────────────────
         with dpg.window(label="Rev80", tag=ui.PRIMARY_WINDOW):
-            with dpg.group(horizontal=True):
-                # ── Controls column (left) ────────────────────────────
-                with dpg.child_window(width=CONTROLS_WIDTH, autosize_y=True):
-                    # ── Device ───────────────────────────────────────
-                    with dpg.child_window(border=True, width=-1, height=_CARD_H_DEVICE, no_scrollbar=True) as _s1:
-                        dpg.bind_item_theme(_s1, self._sect_theme)
-                        with dpg.group(horizontal=True):
-                            dpg.add_text(icons.IC['developer_board'])
-                            dpg.add_spacer(width=4)
-                            dpg.add_text("Device")
-                            dpg.add_spacer(width=-1)
-                            dpg.add_button(
-                                label=f'{icons.IC["settings"]}  Setup',
-                                tag=ui.BTN_DEVICE_SETUP,
-                                callback=lambda: self._open_config_dialog(ui.CONFIG_TAB_DEVICE),
-                            )
-                        dpg.add_separator()
-                        with dpg.group(horizontal=True):
-                            with dpg.drawlist(width=16, height=16, tag=ui.DEVICE_STATUS):
-                                dpg.draw_rectangle(
-                                    pmin=(1, 1),
-                                    pmax=(15, 15),
-                                    fill=_c("RED"),
-                                    color=(0, 0, 0, 0),
-                                    rounding=3,
-                                    tag=ui.DEVICE_STATUS_RECT,
-                                )
-                            dpg.add_text("Not Connected", tag=ui.CONN_STATUS_TEXT)
-                        with dpg.group(tag=ui.DEVICE_INFO_GROUP):
-                            pass
-                        dpg.add_spacer(height=2)
-
-                    dpg.add_spacer(height=6)
-
-                    # ── Channels ─────────────────────────────────────
-                    with dpg.child_window(
-                        border=True,
-                        width=-1,
-                        height=_CARD_H_CHANNELS,
-                        no_scrollbar=True,
-                        tag=ui.CHANNELS_CARD,
-                    ) as _s_ch:
-                        dpg.bind_item_theme(_s_ch, self._sect_theme)
-                        with dpg.group(horizontal=True):
-                            dpg.add_text(icons.IC['channels'])
-                            dpg.add_spacer(width=4)
-                            dpg.add_text("Channels")
-                            dpg.add_spacer(width=-1)
-                            dpg.add_button(
-                                label=f'{icons.IC["settings"]}  Setup',
-                                tag=ui.BTN_CHANNELS_SETUP,
-                                callback=lambda: self._open_config_dialog(ui.CONFIG_TAB_CHANNELS),
-                            )
-                        # Sensor and Charts share one row: two equal columns,
-                        # each button fills its column.
-                        with dpg.table(header_row=False, policy=dpg.mvTable_SizingStretchSame,
-                                       pad_outerX=False):
-                            dpg.add_table_column()
-                            dpg.add_table_column()
-                            with dpg.table_row():
+            # Two panes, controls and charts, at 1:4 of the window width.
+            # Drag the border between them to change it.
+            with dpg.table(header_row=False, resizable=True, borders_innerV=True,
+                           policy=dpg.mvTable_SizingStretchProp, height=-1,
+                           tag=ui.MAIN_PANES):
+                dpg.add_table_column(init_width_or_weight=CONTROLS_WEIGHT)
+                dpg.add_table_column(init_width_or_weight=CHARTS_WEIGHT)
+                with dpg.table_row():
+                    # ── Controls column (left) ────────────────────────────
+                    with dpg.child_window(width=-1, height=-1):
+                        # ── Device ───────────────────────────────────────
+                        with dpg.child_window(border=True, width=-1, height=_CARD_H_DEVICE, no_scrollbar=True) as _s1:
+                            dpg.bind_item_theme(_s1, self._sect_theme)
+                            with dpg.group(horizontal=True):
+                                dpg.add_text(icons.IC['developer_board'])
+                                dpg.add_spacer(width=4)
+                                dpg.add_text("Device")
+                                dpg.add_spacer(width=-1)
                                 dpg.add_button(
-                                    label=f'{icons.IC["sensors"]}  Sensor',
-                                    tag=ui.BTN_SENSOR_SETUP,
-                                    callback=lambda: self._open_config_dialog(ui.CONFIG_TAB_SENSORS),
-                                    width=-1,
+                                    label=f'{icons.IC["settings"]}  Setup',
+                                    tag=ui.BTN_DEVICE_SETUP,
+                                    callback=lambda: self._open_config_dialog(ui.CONFIG_TAB_DEVICE),
                                 )
-                                dpg.add_button(
-                                    label=f'{icons.IC["settings"]}  Charts', tag=ui.BTN_CHARTS_SETUP,
-                                    callback=lambda: self._open_config_dialog(ui.CONFIG_TAB_CHARTS),
-                                    width=-1,
-                                )
-                        dpg.add_separator()
-                        with dpg.group(tag=ui.CONN_CHANNEL_SUMMARY):
-                            pass
-                        dpg.add_spacer(height=2)
+                            dpg.add_separator()
+                            with dpg.group(horizontal=True):
+                                with dpg.drawlist(width=16, height=16, tag=ui.DEVICE_STATUS):
+                                    dpg.draw_rectangle(
+                                        pmin=(1, 1),
+                                        pmax=(15, 15),
+                                        fill=_c("RED"),
+                                        color=(0, 0, 0, 0),
+                                        rounding=3,
+                                        tag=ui.DEVICE_STATUS_RECT,
+                                    )
+                                dpg.add_text("Not Connected", tag=ui.CONN_STATUS_TEXT)
+                            with dpg.group(tag=ui.DEVICE_INFO_GROUP):
+                                pass
+                            dpg.add_spacer(height=2)
 
-                    dpg.add_spacer(height=6)
-
-                    # ── Acquisition (stream control + spectrum info) ──
-                    with dpg.child_window(border=True, width=-1, height=_CARD_H_ACQ, no_scrollbar=True) as _s2:
-                        dpg.bind_item_theme(_s2, self._sect_theme)
-                        with dpg.group(horizontal=True):
-                            dpg.add_text(icons.IC['acquisition'])
-                            dpg.add_spacer(width=4)
-                            dpg.add_text("Acquisition")
-                            dpg.add_spacer(width=-1)
-                            dpg.add_button(
-                                label=f'{icons.IC["settings"]}  Setup',
-                                tag=ui.BTN_SPECTRUM_SETUP,
-                                callback=lambda: self._open_config_dialog(ui.CONFIG_TAB_ACQUISITION),
-                            )
-                        dpg.add_separator()
-                        dpg.add_button(
-                            label=f'{icons.IC["play_arrow"]}  Stopped', tag=ui.ACQ_TOGGLE,
-                            callback=self._toggle_acquisition, width=-1, height=40,
-                        )
-                        dpg.add_spacer(height=2)
-                        dpg.add_button(label=f'{icons.IC["photo_camera"]}  Single', tag=ui.ACQ_SINGLE, callback=self._collect_sample, width=-1)
-                        dpg.add_button(
-                            label=f'{icons.IC["fit_screen"]}  Autoscale', tag=ui.ACQ_AUTOSCALE, callback=self._autoscale_plots, width=-1
-                        )
-                        with dpg.group(horizontal=True):
-                            dpg.add_button(
-                                label=f'{icons.IC["delete_sweep"]}  Clear Cache', tag=ui.ACQ_CLEAR_CACHE, callback=self._clear_cache, width=-1
-                            )
-                        dpg.add_spacer(height=4)
-                        dpg.add_separator()
-                        dpg.add_text("Browse Waveforms", color=_c("ON_SURFACE"))
-                        with dpg.group(horizontal=True):
-                            dpg.add_button(
-                                label=icons.IC['first_page'], tag=ui.ACQ_BROWSE_FIRST, callback=self._on_browse, width=28, enabled=False
-                            )
-                            dpg.add_button(
-                                label=icons.IC['navigate_before'], tag=ui.ACQ_BROWSE_PREV, callback=self._on_browse, width=28, enabled=False
-                            )
-                            dpg.add_text("Frame", tag=ui.ACQ_BROWSE_LABEL)
-                            # The frame number is editable: Enter, or leaving
-                            # the field, goes to the frame typed.
-                            dpg.add_input_int(
-                                tag=ui.ACQ_BROWSE_INPUT, default_value=0, step=0,
-                                width=52, on_enter=True, enabled=False,
-                                callback=self._on_browse_seek,
-                            )
-                            dpg.add_text("", tag=ui.ACQ_BROWSE_TOTAL)
-                            dpg.add_button(
-                                label=icons.IC['navigate_next'], tag=ui.ACQ_BROWSE_NEXT, callback=self._on_browse, width=28, enabled=False
-                            )
-                            dpg.add_button(
-                                label=icons.IC['last_page'], tag=ui.ACQ_BROWSE_LAST, callback=self._on_browse, width=28, enabled=False
-                            )
                         dpg.add_spacer(height=6)
-                        dpg.add_separator()
-                        dpg.add_text("Spectrum Setup", color=_c("ON_SURFACE"))
-                        dpg.add_input_text(
-                            tag=ui.SPECTRUM_INFO_TEXT,
-                            multiline=True,
-                            readonly=True,
-                            default_value="",
-                            width=-1,
-                            height=120,
-                        )
-                        dpg.add_text(
-                            "",
-                            tag=ui.SPECTRUM_DEGRADED_WARNING,
-                            color=_c("RED_LIGHT"),
-                            show=False,
-                        )
 
-                    dpg.add_spacer(height=6)
-
-                    # ── Monitor Mode ──────────────────────────────────
-                    with dpg.child_window(
-                        border=True,
-                        width=-1,
-                        height=_CARD_H_MONITOR,
-                        no_scrollbar=True,
-                        tag=ui.MONITOR_CARD,
-                    ) as _s_mon:
-                        dpg.bind_item_theme(_s_mon, self._sect_theme)
-                        with dpg.group(horizontal=True):
-                            dpg.add_text(icons.IC['monitor_heart'])
-                            dpg.add_spacer(width=4)
-                            dpg.add_text("Monitor Mode")
-                            dpg.add_spacer(width=-1)
-                            dpg.add_button(
-                                label=f'{icons.IC["settings"]}  Setup',
-                                tag=ui.BTN_MONITOR_SETUP,
-                                callback=lambda: self._open_config_dialog(ui.CONFIG_TAB_MONITOR),
-                            )
-                        dpg.add_separator()
-                        dpg.add_button(
-                            label=f'{icons.IC["record"]}  Monitor',
-                            tag=ui.MONITOR_RECORD_BTN,
-                            callback=self._on_record_toggle,
+                        # ── Channels ─────────────────────────────────────
+                        with dpg.child_window(
+                            border=True,
                             width=-1,
-                            height=32,
-                        )
-                        dpg.add_spacer(height=2)
-                        dpg.add_button(
-                            label=f'{icons.IC["refresh"]}  Reset Baseline',
-                            tag=ui.MONITOR_RESET_BTN,
-                            callback=self._on_reset_baseline,
-                            width=-1,
-                            enabled=False,
-                        )
-                        dpg.add_button(
-                            label=f'{icons.IC["photo_camera"]}  Record Burst',
-                            tag=ui.MONITOR_BURST_BTN,
-                            callback=self._on_manual_burst,
-                            width=-1,
-                            enabled=False,
-                        )
-                        dpg.add_spacer(height=2)
-                        dpg.add_text("Start stream to record", tag=ui.MONITOR_STATUS_TEXT, color=_c("ON_SURFACE"))
-                        dpg.add_spacer(height=4)
-                        with dpg.group(horizontal=True):
-                            with dpg.drawlist(width=16, height=16, tag=ui.MONITOR_BURST_STATUS):
-                                dpg.draw_rectangle(
-                                    pmin=(1, 1), pmax=(15, 15),
-                                    fill=_c("GREEN"),
-                                    color=(0, 0, 0, 0),
-                                    rounding=3,
-                                    tag=ui.MONITOR_BURST_RECT,
+                            height=_CARD_H_CHANNELS,
+                            no_scrollbar=True,
+                            tag=ui.CHANNELS_CARD,
+                        ) as _s_ch:
+                            dpg.bind_item_theme(_s_ch, self._sect_theme)
+                            with dpg.group(horizontal=True):
+                                dpg.add_text(icons.IC['channels'])
+                                dpg.add_spacer(width=4)
+                                dpg.add_text("Channels")
+                                dpg.add_spacer(width=-1)
+                                dpg.add_button(
+                                    label=f'{icons.IC["settings"]}  Setup',
+                                    tag=ui.BTN_CHANNELS_SETUP,
+                                    callback=lambda: self._open_config_dialog(ui.CONFIG_TAB_CHANNELS),
                                 )
-                            dpg.add_text("Ready", tag=ui.MONITOR_BURST_TEXT, color=_c("ON_SURFACE"))
-                        dpg.add_spacer(height=4)
-                        dpg.add_button(
-                            label=f'{icons.IC["folder_open"]}  Load Session',
-                            tag=ui.BTN_MONITOR_BROWSE,
-                            callback=self._open_session_browser,
-                            width=-1,
-                        )
+                            # Sensor and Charts share one row: two equal columns,
+                            # each button fills its column.
+                            with dpg.table(header_row=False, policy=dpg.mvTable_SizingStretchSame,
+                                           pad_outerX=False):
+                                dpg.add_table_column()
+                                dpg.add_table_column()
+                                with dpg.table_row():
+                                    dpg.add_button(
+                                        label=f'{icons.IC["sensors"]}  Sensor',
+                                        tag=ui.BTN_SENSOR_SETUP,
+                                        callback=lambda: self._open_config_dialog(ui.CONFIG_TAB_SENSORS),
+                                        width=-1,
+                                    )
+                                    dpg.add_button(
+                                        label=f'{icons.IC["settings"]}  Charts', tag=ui.BTN_CHARTS_SETUP,
+                                        callback=lambda: self._open_config_dialog(ui.CONFIG_TAB_CHARTS),
+                                        width=-1,
+                                    )
+                            dpg.add_separator()
+                            with dpg.group(tag=ui.CONN_CHANNEL_SUMMARY):
+                                pass
+                            dpg.add_spacer(height=2)
 
-                    dpg.add_spacer(height=6)
+                        dpg.add_spacer(height=6)
 
-                    # ── File ──────────────────────────────────────────
-                    with dpg.child_window(border=True, width=-1, height=_CARD_H_FILE, no_scrollbar=True) as _s4:
-                        dpg.bind_item_theme(_s4, self._sect_theme)
-                        with dpg.group(horizontal=True):
-                            dpg.add_text(icons.IC['folder'])
-                            dpg.add_spacer(width=4)
-                            dpg.add_text("File")
-                            dpg.add_spacer(width=-1)
+                        # ── Acquisition (stream control + spectrum info) ──
+                        with dpg.child_window(border=True, width=-1, height=_CARD_H_ACQ, no_scrollbar=True) as _s2:
+                            dpg.bind_item_theme(_s2, self._sect_theme)
+                            with dpg.group(horizontal=True):
+                                dpg.add_text(icons.IC['acquisition'])
+                                dpg.add_spacer(width=4)
+                                dpg.add_text("Acquisition")
+                                dpg.add_spacer(width=-1)
+                                dpg.add_button(
+                                    label=f'{icons.IC["settings"]}  Setup',
+                                    tag=ui.BTN_SPECTRUM_SETUP,
+                                    callback=lambda: self._open_config_dialog(ui.CONFIG_TAB_ACQUISITION),
+                                )
+                            dpg.add_separator()
                             dpg.add_button(
-                                label=f'{icons.IC["save"]} Save', tag=ui.FILE_SAVE, callback=self._on_save_click
+                                label=f'{icons.IC["play_arrow"]}  Stopped', tag=ui.ACQ_TOGGLE,
+                                callback=self._toggle_acquisition, width=-1, height=40,
                             )
+                            dpg.add_spacer(height=2)
+                            dpg.add_button(label=f'{icons.IC["photo_camera"]}  Single', tag=ui.ACQ_SINGLE, callback=self._collect_sample, width=-1)
                             dpg.add_button(
-                                label=f'{icons.IC["folder_open"]} Load', tag=ui.FILE_LOAD, callback=self._on_load_click
+                                label=f'{icons.IC["fit_screen"]}  Autoscale', tag=ui.ACQ_AUTOSCALE, callback=self._autoscale_plots, width=-1
                             )
-                        dpg.add_separator()
-                        dpg.add_text("Measurement Notes", color=_c("ON_SURFACE"))
-                        dpg.add_input_text(
-                            tag=ui.ACQ_NOTES,
-                            multiline=True,
-                            width=-1,
-                            height=90,
-                            hint="Worksite, machine, sensor location…",
-                        )
-
-                # ── Main column (center — plots) ──────────────────────
-                with dpg.child_window(width=-RESULTS_WIDTH, autosize_y=True, no_scrollbar=True):
-                    self._channel_themes = []
-                    for color in _CH_COLORS:
-                        with dpg.theme() as t:
-                            with dpg.theme_component(dpg.mvLineSeries):
-                                dpg.add_theme_color(dpg.mvPlotCol_Line, color, category=dpg.mvThemeCat_Plots)
-                        self._channel_themes.append(t)
-
-                    # One tab for each page of the layout in effect.
-                    # ChartsView.rebuild() fills it (gui_charts, gui_pages).
-                    dpg.add_tab_bar(tag=ui.MAIN_CHART_TAB_BAR,
-                                    callback=self._on_chart_tab_change)
-
-                # ── Results column (right) ────────────────────────────
-                with dpg.child_window(width=RESULTS_WIDTH, autosize_y=True):
-                    # Channel warnings — hidden until an overflow occurs
-                    with dpg.child_window(
-                        border=True,
-                        autosize_x=True,
-                        height=_CARD_BASE_H,
-                        no_scrollbar=True,
-                        tag=ui.CH_WARNINGS_SECTION,
-                        show=False,
-                    ) as _sw:
-                        dpg.bind_item_theme(_sw, self._sect_theme)
-                        dpg.add_text("Channel Warnings", color=_c("RED_LIGHT"))
-                        dpg.add_separator()
-                        for _ch in range(_MAX_CHANNELS):
+                            with dpg.group(horizontal=True):
+                                dpg.add_button(
+                                    label=f'{icons.IC["delete_sweep"]}  Clear Cache', tag=ui.ACQ_CLEAR_CACHE, callback=self._clear_cache, width=-1
+                                )
+                            dpg.add_spacer(height=4)
+                            dpg.add_separator()
+                            dpg.add_text("Browse Waveforms", color=_c("ON_SURFACE"))
+                            with dpg.group(horizontal=True):
+                                dpg.add_button(
+                                    label=icons.IC['first_page'], tag=ui.ACQ_BROWSE_FIRST, callback=self._on_browse, width=28, enabled=False
+                                )
+                                dpg.add_button(
+                                    label=icons.IC['navigate_before'], tag=ui.ACQ_BROWSE_PREV, callback=self._on_browse, width=28, enabled=False
+                                )
+                                dpg.add_text("Frame", tag=ui.ACQ_BROWSE_LABEL)
+                                # The frame number is editable: Enter, or leaving
+                                # the field, goes to the frame typed.
+                                dpg.add_input_int(
+                                    tag=ui.ACQ_BROWSE_INPUT, default_value=0, step=0,
+                                    width=52, on_enter=True, enabled=False,
+                                    callback=self._on_browse_seek,
+                                )
+                                dpg.add_text("", tag=ui.ACQ_BROWSE_TOTAL)
+                                dpg.add_button(
+                                    label=icons.IC['navigate_next'], tag=ui.ACQ_BROWSE_NEXT, callback=self._on_browse, width=28, enabled=False
+                                )
+                                dpg.add_button(
+                                    label=icons.IC['last_page'], tag=ui.ACQ_BROWSE_LAST, callback=self._on_browse, width=28, enabled=False
+                                )
+                            dpg.add_spacer(height=6)
+                            dpg.add_separator()
+                            dpg.add_text("Spectrum Setup", color=_c("ON_SURFACE"))
+                            dpg.add_input_text(
+                                tag=ui.SPECTRUM_INFO_TEXT,
+                                multiline=True,
+                                readonly=True,
+                                default_value="",
+                                width=-1,
+                                height=120,
+                            )
                             dpg.add_text(
-                                f"Overvoltage Ch {chr(65 + _ch)}",
-                                tag=ui.ch_overflow_warning(_ch),
+                                "",
+                                tag=ui.SPECTRUM_DEGRADED_WARNING,
                                 color=_c("RED_LIGHT"),
                                 show=False,
                             )
 
-                    dpg.add_spacer(height=4)
+                        dpg.add_spacer(height=6)
 
-                    # Frame metadata card — hidden until first frame arrives
-                    with dpg.child_window(
-                        border=True,
-                        autosize_x=True,
-                        height=_CARD_BASE_H + 3 * _CARD_LINE_H,
-                        no_scrollbar=True,
-                        tag=ui.FRAME_INFO_SECTION,
-                        show=False,
-                    ) as _sfi:
-                        dpg.bind_item_theme(_sfi, self._sect_theme)
-                        dpg.add_text("Frame", color=_c("MUTED"))
-                        dpg.add_separator()
-                        # Always visible
-                        dpg.add_text("Capture Time:\n  —", tag=ui.FRAME_INFO_TIMESTAMP)
-                        dpg.add_text("Frame Time: —",      tag=ui.FRAME_INFO_REL_TIME,       show=False)
-                        dpg.add_text("Block size: —",      tag=ui.FRAME_INFO_BLOCKSIZE)
-                        dpg.add_text("Sample rate: —",     tag=ui.FRAME_INFO_SAMPLERATE)
-                        # Burst section
-                        dpg.add_text("Burst", color=_c("MUTED"), tag=ui.FRAME_INFO_BURST_HEADER, show=False)
-                        dpg.add_separator(tag=ui.FRAME_INFO_BURST_SEP,      show=False)
-                        dpg.add_text("Burst Time:\n  —",   tag=ui.FRAME_INFO_TRIGGER_TS,     show=False)
-                        dpg.add_text("Trigger type: —",    tag=ui.FRAME_INFO_TRIGGER_TYPE,   show=False)
-                        # Session / burst section
-                        dpg.add_text("Session", color=_c("MUTED"), tag=ui.FRAME_INFO_SESSION_HEADER, show=False)
-                        dpg.add_separator(tag=ui.FRAME_INFO_SESSION_SEP,    show=False)
-                        dpg.add_text("Start Time:\n  —",   tag=ui.FRAME_INFO_SESSION_START,  show=False)
-                        dpg.add_text("End Time:\n  —",     tag=ui.FRAME_INFO_SESSION_END,    show=False)
-                        dpg.add_text("Captures: —",        tag=ui.FRAME_INFO_N_CAPTURES,     show=False)
-                        dpg.add_text("Bursts: —",          tag=ui.FRAME_INFO_N_BURSTS,       show=False)
-                        dpg.add_text("Capture interval: —", tag=ui.FRAME_INFO_INTERVAL,      show=False)
-                    dpg.add_spacer(height=4)
-
-                    # Shaft-speed card of each tachometer channel (hidden
-                    # by default; _update_results_section_visibility shows
-                    # the enabled ones). A tachometer has no overall, no
-                    # spectrum and no engineering unit.
-                    for _ch in range(_MAX_CHANNELS):
+                        # ── Results: warnings, frame, tachometers ────────
+                        # From the removed right column; their final place
+                        # comes with the menu bar work (R74).
+                        # Channel warnings — hidden until an overflow occurs
                         with dpg.child_window(
                             border=True,
                             autosize_x=True,
-                            height=_TACH_CARD_HEIGHT,
+                            height=_CARD_BASE_H,
                             no_scrollbar=True,
-                            tag=ui.ch_result_section(_ch),
+                            tag=ui.CH_WARNINGS_SECTION,
                             show=False,
-                        ) as _sr:
-                            dpg.bind_item_theme(_sr, self._sect_theme)
-                            with dpg.group(horizontal=True):
-                                with dpg.drawlist(width=14, height=14):
-                                    dpg.draw_rectangle(
-                                        pmin=(2, 2),
-                                        pmax=(12, 12),
-                                        fill=_CH_COLORS[_ch % len(_CH_COLORS)],
-                                        color=(0, 0, 0, 0),
-                                        rounding=2,
-                                    )
-                                dpg.add_text(self.collector.config.name_for(_ch), tag=ui.ch_header_text(_ch))
+                        ) as _sw:
+                            dpg.bind_item_theme(_sw, self._sect_theme)
+                            dpg.add_text("Channel Warnings", color=_c("RED_LIGHT"))
                             dpg.add_separator()
-                            with dpg.group(tag=ui.ch_tach_group(_ch)):
-                                dpg.add_text("--", tag=ui.ch_tach_rate(_ch))
-                                dpg.add_text("", tag=ui.ch_tach_detail(_ch),
-                                             color=_c("MUTED"))
-                        dpg.add_spacer(height=2)
+                            for _ch in range(_MAX_CHANNELS):
+                                dpg.add_text(
+                                    f"Overvoltage Ch {chr(65 + _ch)}",
+                                    tag=ui.ch_overflow_warning(_ch),
+                                    color=_c("RED_LIGHT"),
+                                    show=False,
+                                )
+
+                        dpg.add_spacer(height=4)
+
+                        # Frame metadata card — hidden until first frame arrives
+                        with dpg.child_window(
+                            border=True,
+                            autosize_x=True,
+                            height=_CARD_BASE_H + 3 * _CARD_LINE_H,
+                            no_scrollbar=True,
+                            tag=ui.FRAME_INFO_SECTION,
+                            show=False,
+                        ) as _sfi:
+                            dpg.bind_item_theme(_sfi, self._sect_theme)
+                            dpg.add_text("Frame", color=_c("MUTED"))
+                            dpg.add_separator()
+                            # Always visible
+                            dpg.add_text("Capture Time:\n  —", tag=ui.FRAME_INFO_TIMESTAMP)
+                            dpg.add_text("Frame Time: —",      tag=ui.FRAME_INFO_REL_TIME,       show=False)
+                            dpg.add_text("Block size: —",      tag=ui.FRAME_INFO_BLOCKSIZE)
+                            dpg.add_text("Sample rate: —",     tag=ui.FRAME_INFO_SAMPLERATE)
+                            # Burst section
+                            dpg.add_text("Burst", color=_c("MUTED"), tag=ui.FRAME_INFO_BURST_HEADER, show=False)
+                            dpg.add_separator(tag=ui.FRAME_INFO_BURST_SEP,      show=False)
+                            dpg.add_text("Burst Time:\n  —",   tag=ui.FRAME_INFO_TRIGGER_TS,     show=False)
+                            dpg.add_text("Trigger type: —",    tag=ui.FRAME_INFO_TRIGGER_TYPE,   show=False)
+                            # Session / burst section
+                            dpg.add_text("Session", color=_c("MUTED"), tag=ui.FRAME_INFO_SESSION_HEADER, show=False)
+                            dpg.add_separator(tag=ui.FRAME_INFO_SESSION_SEP,    show=False)
+                            dpg.add_text("Start Time:\n  —",   tag=ui.FRAME_INFO_SESSION_START,  show=False)
+                            dpg.add_text("End Time:\n  —",     tag=ui.FRAME_INFO_SESSION_END,    show=False)
+                            dpg.add_text("Captures: —",        tag=ui.FRAME_INFO_N_CAPTURES,     show=False)
+                            dpg.add_text("Bursts: —",          tag=ui.FRAME_INFO_N_BURSTS,       show=False)
+                            dpg.add_text("Capture interval: —", tag=ui.FRAME_INFO_INTERVAL,      show=False)
+                        dpg.add_spacer(height=4)
+
+                        # Shaft-speed card of each tachometer channel (hidden
+                        # by default; _update_results_section_visibility shows
+                        # the enabled ones). A tachometer has no overall, no
+                        # spectrum and no engineering unit.
+                        for _ch in range(_MAX_CHANNELS):
+                            with dpg.child_window(
+                                border=True,
+                                autosize_x=True,
+                                height=_TACH_CARD_HEIGHT,
+                                no_scrollbar=True,
+                                tag=ui.ch_result_section(_ch),
+                                show=False,
+                            ) as _sr:
+                                dpg.bind_item_theme(_sr, self._sect_theme)
+                                with dpg.group(horizontal=True):
+                                    with dpg.drawlist(width=14, height=14):
+                                        dpg.draw_rectangle(
+                                            pmin=(2, 2),
+                                            pmax=(12, 12),
+                                            fill=_CH_COLORS[_ch % len(_CH_COLORS)],
+                                            color=(0, 0, 0, 0),
+                                            rounding=2,
+                                        )
+                                    dpg.add_text(self.collector.config.name_for(_ch), tag=ui.ch_header_text(_ch))
+                                dpg.add_separator()
+                                with dpg.group(tag=ui.ch_tach_group(_ch)):
+                                    dpg.add_text("--", tag=ui.ch_tach_rate(_ch))
+                                    dpg.add_text("", tag=ui.ch_tach_detail(_ch),
+                                                 color=_c("MUTED"))
+                            dpg.add_spacer(height=2)
+
+                        dpg.add_spacer(height=6)
+
+                        # ── Monitor Mode ──────────────────────────────────
+                        with dpg.child_window(
+                            border=True,
+                            width=-1,
+                            height=_CARD_H_MONITOR,
+                            no_scrollbar=True,
+                            tag=ui.MONITOR_CARD,
+                        ) as _s_mon:
+                            dpg.bind_item_theme(_s_mon, self._sect_theme)
+                            with dpg.group(horizontal=True):
+                                dpg.add_text(icons.IC['monitor_heart'])
+                                dpg.add_spacer(width=4)
+                                dpg.add_text("Monitor Mode")
+                                dpg.add_spacer(width=-1)
+                                dpg.add_button(
+                                    label=f'{icons.IC["settings"]}  Setup',
+                                    tag=ui.BTN_MONITOR_SETUP,
+                                    callback=lambda: self._open_config_dialog(ui.CONFIG_TAB_MONITOR),
+                                )
+                            dpg.add_separator()
+                            dpg.add_button(
+                                label=f'{icons.IC["record"]}  Monitor',
+                                tag=ui.MONITOR_RECORD_BTN,
+                                callback=self._on_record_toggle,
+                                width=-1,
+                                height=32,
+                            )
+                            dpg.add_spacer(height=2)
+                            dpg.add_button(
+                                label=f'{icons.IC["refresh"]}  Reset Baseline',
+                                tag=ui.MONITOR_RESET_BTN,
+                                callback=self._on_reset_baseline,
+                                width=-1,
+                                enabled=False,
+                            )
+                            dpg.add_button(
+                                label=f'{icons.IC["photo_camera"]}  Record Burst',
+                                tag=ui.MONITOR_BURST_BTN,
+                                callback=self._on_manual_burst,
+                                width=-1,
+                                enabled=False,
+                            )
+                            dpg.add_spacer(height=2)
+                            dpg.add_text("Start stream to record", tag=ui.MONITOR_STATUS_TEXT, color=_c("ON_SURFACE"))
+                            dpg.add_spacer(height=4)
+                            with dpg.group(horizontal=True):
+                                with dpg.drawlist(width=16, height=16, tag=ui.MONITOR_BURST_STATUS):
+                                    dpg.draw_rectangle(
+                                        pmin=(1, 1), pmax=(15, 15),
+                                        fill=_c("GREEN"),
+                                        color=(0, 0, 0, 0),
+                                        rounding=3,
+                                        tag=ui.MONITOR_BURST_RECT,
+                                    )
+                                dpg.add_text("Ready", tag=ui.MONITOR_BURST_TEXT, color=_c("ON_SURFACE"))
+                            dpg.add_spacer(height=4)
+                            dpg.add_button(
+                                label=f'{icons.IC["folder_open"]}  Load Session',
+                                tag=ui.BTN_MONITOR_BROWSE,
+                                callback=self._open_session_browser,
+                                width=-1,
+                            )
+
+                        dpg.add_spacer(height=6)
+
+                        # ── File ──────────────────────────────────────────
+                        with dpg.child_window(border=True, width=-1, height=_CARD_H_FILE, no_scrollbar=True) as _s4:
+                            dpg.bind_item_theme(_s4, self._sect_theme)
+                            with dpg.group(horizontal=True):
+                                dpg.add_text(icons.IC['folder'])
+                                dpg.add_spacer(width=4)
+                                dpg.add_text("File")
+                                dpg.add_spacer(width=-1)
+                                dpg.add_button(
+                                    label=f'{icons.IC["save"]} Save', tag=ui.FILE_SAVE, callback=self._on_save_click
+                                )
+                                dpg.add_button(
+                                    label=f'{icons.IC["folder_open"]} Load', tag=ui.FILE_LOAD, callback=self._on_load_click
+                                )
+                            dpg.add_separator()
+                            dpg.add_text("Measurement Notes", color=_c("ON_SURFACE"))
+                            dpg.add_input_text(
+                                tag=ui.ACQ_NOTES,
+                                multiline=True,
+                                width=-1,
+                                height=90,
+                                hint="Worksite, machine, sensor location…",
+                            )
+
+                    # ── Main column (center — plots) ──────────────────────
+                    with dpg.child_window(width=-1, height=-1, no_scrollbar=True):
+                        self._channel_themes = []
+                        for color in _CH_COLORS:
+                            with dpg.theme() as t:
+                                with dpg.theme_component(dpg.mvLineSeries):
+                                    dpg.add_theme_color(dpg.mvPlotCol_Line, color, category=dpg.mvThemeCat_Plots)
+                            self._channel_themes.append(t)
+
+                        # One tab for each page of the layout in effect.
+                        # ChartsView.rebuild() fills it (gui_charts, gui_pages).
+                        dpg.add_tab_bar(tag=ui.MAIN_CHART_TAB_BAR,
+                                        callback=self._on_chart_tab_change)
 
         # Last: the tooltips need the locked controls to exist.
         dpg.bind_theme(self._create_disabled_theme())

@@ -667,3 +667,36 @@ def test_a_new_collector_builds_again(view):
     view.host.collector = _collector(frames=1)
     view.rebuild()
     assert _plot_id('c1') != before
+
+
+def test_the_main_window_has_two_resizable_panes_at_1_to_4(monkeypatch, tmp_path):
+    """Controls and charts only: the results cards are in the controls pane."""
+    from rev80 import config as cfg_mod
+    from rev80 import icons
+    from rev80.gui import GUI
+    monkeypatch.setattr(icons, '_font_tag', None)      # the font of an earlier context
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'cfg'))
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    monkeypatch.setattr(cfg_mod.sys, 'platform', 'linux')
+    dpg.create_context()
+    try:
+        GUI()._create_gui()
+        table = ui.MAIN_PANES
+        assert dpg.get_item_configuration(table)['resizable'] is True
+        cols = dpg.get_item_children(table, 0)
+        weights = [dpg.get_item_configuration(c)['init_width_or_weight'] for c in cols]
+        assert weights == [1.0, 4.0]
+        (row,) = dpg.get_item_children(table, 1)
+        controls, charts_pane = dpg.get_item_children(row, 1)
+
+        def inside(item, ancestor):
+            while item:
+                if item == ancestor:
+                    return True
+                item = dpg.get_item_parent(item)
+            return False
+        for tag in (ui.FRAME_INFO_SECTION, ui.CH_WARNINGS_SECTION, ui.ch_result_section(0)):
+            assert inside(dpg.get_alias_id(tag), controls), tag
+        assert inside(dpg.get_alias_id(ui.MAIN_CHART_TAB_BAR), charts_pane)
+    finally:
+        dpg.destroy_context()

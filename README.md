@@ -252,19 +252,22 @@ This section describes the controls. The labels come from the source code
 
 ### Main window
 
-The main window has three columns.
+The main window has two panes: the controls on the left and the charts on
+the right, at 1:4 of the window width. Drag the border between them to
+change the split.
 
-**Left column (controls):**
+**Left pane (controls):**
 
 | Card | Controls |
 |---|---|
 | Device | **Setup** opens the Device tab. A colored square shows **Connected** (green), **File Loaded** (yellow) or **Not Connected** (red). |
 | Channels | **Setup** opens the Channels tab. **Sensor** opens the Sensors tab. One line for each enabled channel: name, sensor, unit. A tachometer channel shows its name and rotation unit, for example `Tach A : RPM`. The **Gen** line shows the signal generator state. |
 | Acquisition | **Setup** opens the Acquisition tab. The large button starts and stops the stream: **Stopped** (red), **Waiting** (yellow), **Running** (green). **Single** captures one frame. **Autoscale** fits all plot axes. A change to the charts, the channels, the sensors or the band builds the charts again and autoscales them; a settings change that does not change the charts keeps your zoom. **Clear Cache** deletes the frame cache and the trends. Each start of the stream, and each **Single**, also clears them: the time axis starts again at 0. **Browse Waveforms** steps through the cached frames when the stream is stopped; type a frame number in the field and press Enter to go to that frame (1 is the oldest). The row reads `Frame N / M`: M is the cache depth, the number of frames the cache holds when full, so an empty cache reads `Frame 0 / M`. **Spectrum Setup** shows F_max, bin size, lines, display rate, frame time, window and high-pass. A red "rate degraded" line shows when the USB stream delivers less than the requested rate. |
+| Results | Below the Acquisition card. **Channel Warnings** shows "Overvoltage Ch X" when a channel clips. The **Frame** card shows the capture time, the block size (samples) and the sample rate (the achieved raw rate, Hz), and burst and session data when you browse a session. One card for each enabled tachometer channel shows the shaft speed, the reading quality, the edge count and the duty cycle. The warnings and the tachometer cards show only when they apply. |
 | Monitor Mode | **Setup** opens the Monitor tab. **Monitor** starts and stops a recording. **Reset Baseline** restarts the anomaly baseline. **Record Burst** starts a manual burst. The status text shows elapsed time, captures, bursts and the time to the next capture. **Load Session** opens the session browser. |
 | File | **Save** writes the frame cache to an `.h5` file. **Load** opens an `.h5` file. **Measurement Notes** is saved in the file. |
 
-**Center column (charts):**
+**Right pane (charts):**
 
 One tab for each page of the chart layout. A page is split into frames by
 its preset (for example `3 stacked 1:2:1` or `2x2`), and each frame shows
@@ -319,15 +322,6 @@ tab lists the channels of the chart that it cannot show.
 
 Only the panes on screen are drawn and computed on each frame. When you
 select a tab, Rev80 draws its panes at once from the frame on screen.
-
-**Right column (results):**
-
-- **Channel Warnings**: shows "Overvoltage Ch X" when a channel clips.
-- **Frame** card: capture time, block size (samples), sample rate (the
-  achieved raw rate, Hz). It also shows burst and session data when you
-  browse a session.
-- One card for each enabled tachometer channel: the shaft speed, the
-  reading quality, the edge count and the duty cycle.
 
 ### Configuration dialog
 

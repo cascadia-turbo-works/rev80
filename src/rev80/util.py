@@ -611,6 +611,7 @@ class UI_Elements:
 
     # ── Charts (rev80.charts). Tags come from the chart_id, never the name.
     MAIN_CHART_TAB_BAR = 'MAIN_CHART_TAB_BAR'   # one tab for each page
+    MAIN_PANES         = 'MAIN_PANES'   # the controls and charts panes, 1:4
 
     @staticmethod
     def page_tab(pid: str) -> str:
