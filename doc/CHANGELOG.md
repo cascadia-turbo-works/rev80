@@ -9,6 +9,121 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### feat/chart-pages — R33: pages of panes (2026-12-02)
+
+#### Changed — the channel sets the unit, not the chart
+- **Each series is in its channel's record unit and mode** (Channels tab),
+  on every chart. A chart has no unit and no mode any more: one unit for
+  all series forced different sensor types (an accelerometer and a
+  proximity probe) to one unit. An envelope series is the sensor quantity
+  in the channel's mode.
+- **At most two units on a chart** (`charts.MAX_CHART_UNITS`). A unit
+  includes the amplitude mode on a spectrum, trend or envelope chart. The
+  Charts tab disables the checkbox of a channel of a third unit, with the
+  reason in its tooltip. A channel whose unit changes after it is checked
+  stays on the chart with an empty series and the reason in its legend
+  and the chart note.
+- **Two units: subplots or a second y axis** (`ChartSpec.unit_axes`,
+  `second axis` by default). Subplots are two plots of equal height with a
+  linked x axis; the trend cursor and burst lines are on both. With a
+  second y axis, a trend's shaft speed moves to a third y axis.
+- **Charts tab cards**: the Unit and Mode lists are gone. A Units pane
+  lists the units of the checked channels; **Two units** is in Options. A
+  new chart checks every vibration channel up to two units.
+- **Orbit**: each axis in its channel's unit; equal axis scales only when
+  both units are the same. In two units, the chart note warns that the
+  shape is not to scale.
+- A checked, present channel with no record view gets an empty series and
+  the reason "no record view"; before, it was drawn on the first axis with
+  no reason. Not reachable today (both maps come from the enabled
+  channels).
+- `charts.yaml` and the stored `chart_layout_json` keep layout version 2.
+  The keys `unit` and `amplitude_mode` of an earlier layout are ignored.
+  `charts.default_layout()`, `legacy_layout()`,
+  `config.migrate_chart_settings()` and `convert_0x` need no record view or
+  sensor unit now; `DataCollector.record_views()` gives the views of the
+  enabled channels.
+- **New default layout, also for `convert-0x`**: one page "View 1",
+  3 stacked 1:2:1: time waveform, spectrum, trend, every vibration channel,
+  two units on a second y axis. It is the owner's layout from a saved
+  measurement (2026-12-02). It has no summary pane; add one in the Charts
+  tab. Files with a stored layout and an existing `charts.yaml` do not
+  change.
+- **GUI time**: a chart in a unit that was not the record unit cost one
+  more view for each channel, about 4 ms at 8 channels (CONTRIBUTING.md,
+  "E19. GUI render cost"). That case no longer exists. Not measured again.
+
+#### Added
+- **Chart layout version 2: pages and a summary pane type** (`rev80.charts`).
+  A page is a preset (`single plot`, `2 side by side`, `main + side 3:1`,
+  `2 stacked`, `3 stacked 1:2:1`, `2 over 1`, `2x2`)
+  split into frames, with one pane or none in each frame. The edits keep
+  three rules: a pane is in one frame at most (placing it again moves it);
+  a smaller preset or a removed page never deletes a pane (it is then on
+  no page); a new pane goes to the first empty frame of the page. The
+  summary type has no unit and no mode.
+
+- **Pages in the main window** (`gui_pages.py`). One tab for each page; the
+  frames are child windows at the preset ratios of the measured page
+  height, split again 0.3 s after a resize stops. An empty frame says how
+  to fill it. A pane on no page is not built and not computed.
+- **Summary pane.** The result cards are a pane of their own. Each card
+  shows its channel in that channel's record unit and mode; with averaging
+  off it is the record result of the frame. The cards reflow to the pane
+  width: as many columns as whole cards (300 px) fit.
+
+- **Pages sub-tab in the Charts tab.** A page list (add, remove, move,
+  rename), the preset of the selected page, and a copy of the page with a
+  pane list in each frame; "Not on a page" below. The status line says
+  when a pane moves from another frame, and which panes a smaller preset,
+  a removed page or a replaced frame sends to no page. The Charts sub-tab
+  has the Summary type, with averaging and no unit column. A new pane goes
+  to the first empty frame of the selected page.
+
+#### Changed
+- **The XY chart is now Orbit**, in the GUI, the code and `charts.yaml`
+  (`chart_type: orbit`). A stored `xy` is read as `orbit`.
+- **Pane cards in the Charts tab.** Each pane is a card in place of a table
+  row: the type, the name and remove in the header; channels, unit, mode
+  and options in panes below. The channel checkboxes go four to a line, so
+  eight channels take two lines and not one wide row. Unit and amplitude
+  mode are two lists: the unit list had every unit-mode pair, 3 times the
+  items. The options stack vertically. The card backgrounds alternate
+  (`gui_cards.py`). **Add charts** has one button for each type
+  (**+ Spectrum**, **+ Orbit**, ...) in place of a type list and **+**.
+- **Channel cards in the Channels tab**, in the card style of
+  `gui_cards.py`, with alternating backgrounds: a header with
+  Enable, the swatch and the name; panes for name, input (coupling over
+  range), sensor, unit and amplitude. The collapsing header with the
+  settings summary is gone; all fields show at all times.
+- **Page controls.** The four page buttons are glyphs (add, remove, up,
+  down), 38 px wide (`icons.ICON_BUTTON_W`, four character cells; two clip
+  the glyph). Before, their parent group's width made them wide, and they
+  pushed the frame lists out of the dialog. The device refresh button on
+  the Device tab has the same width; before, it clipped its glyph.
+  **Name** is above **Layout preset**. Preset `1` is now `single plot`;
+  `3 side by side` is removed. A `charts.yaml` of an earlier build is read
+  with the new names.
+- **Two panes: controls and charts, 1:4, resizable.** The right column is
+  gone. The Channel Warnings, the Frame card and the tachometer cards are
+  in the left pane, below the Acquisition card, until the menu bar work
+  (R74) gives them a place. The controls pane is no longer a fixed 300 px:
+  it is a share of the window width, and the user can drag the border.
+- **The result cards left the spectrum chart and the right column.** A
+  summary is drawn only while it is on screen; before, the cards of every
+  spectrum updated on each frame. A layout from before gets a summary
+  beside each spectrum, so the cards stay on screen.
+- **A spectrum and a summary with the same view share one transform**: a
+  result with peaks serves a request without peaks in the memo of the
+  tick.
+- **The default layout is one page "Main", 3 stacked 1:2:1**: time
+  waveform, spectrum, summary.
+- **A layout of version 1, or with no pages, is migrated at load**: one
+  page for each chart; a spectrum gets a summary pane with its channels
+  and averaging, beside it in `main + side 3:1`. A bad page entry is
+  repaired with a warning. `charts.yaml` and `chart_layout_json` are
+  written as version 2.
+
 ### feat/plot-setup — release 1.0.0 work: charts (2026-10-20)
 
 #### Added

@@ -379,7 +379,7 @@ def test_acquisition_template_round_trips_through_settings():
 
 def _base():
     from rev80 import charts
-    return charts.default_layout([0, 1], lambda ch: ('g', '0-P'))
+    return charts.default_layout([0, 1])
 
 
 def _write_acq(vc, acq):
@@ -397,14 +397,14 @@ def test_old_chart_settings_move_to_charts_yaml_once(tmp_path):
     _write_acq(vc, {'maxfreq': 2000.0, 'envelope_enabled': True,
                     'averaging_enabled': True, 'n_averages': 6})
     with patch('rev80.config.config_dir', return_value=vc):
-        layout = cfg.migrate_chart_settings(_base, 'g')
-        assert [c.chart_type for c in layout.charts] == ['waveform', 'spectrum', 'envelope']
+        layout = cfg.migrate_chart_settings(_base)
+        assert [c.chart_type for c in layout.charts] == ['waveform', 'spectrum', 'trend', 'envelope']
         assert (layout.charts[1].averaging, layout.charts[1].n_averages) == (True, 6)
         assert charts.load_chart_set(vc / 'charts.yaml', lambda: None) == (layout, True)
         acq = _read_acq(vc)
         assert acq['acquisition'] == {'maxfreq': 2000.0}
         assert acq['monitor'] == {'x': 1}
-        assert cfg.migrate_chart_settings(_base, 'g') is None     # once
+        assert cfg.migrate_chart_settings(_base) is None     # once
 
 
 def test_old_settings_off_write_no_charts_yaml(tmp_path):
@@ -412,7 +412,7 @@ def test_old_settings_off_write_no_charts_yaml(tmp_path):
     vc = tmp_path / 'vc'
     _write_acq(vc, {'envelope_enabled': False, 'averaging_enabled': False, 'n_averages': 8})
     with patch('rev80.config.config_dir', return_value=vc):
-        assert cfg.migrate_chart_settings(_base, 'g') is None
+        assert cfg.migrate_chart_settings(_base) is None
     assert not (vc / 'charts.yaml').exists()
     assert _read_acq(vc)['acquisition'] == {}
 
@@ -422,7 +422,7 @@ def test_an_existing_charts_yaml_is_not_changed(tmp_path):
     _write_acq(vc, {'envelope_enabled': True})
     vc.joinpath('charts.yaml').write_text('mine')
     with patch('rev80.config.config_dir', return_value=vc):
-        assert cfg.migrate_chart_settings(_base, 'g') is None
+        assert cfg.migrate_chart_settings(_base) is None
     assert vc.joinpath('charts.yaml').read_text() == 'mine'
     assert 'envelope_enabled' not in _read_acq(vc)['acquisition']
 

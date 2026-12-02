@@ -9,6 +9,8 @@ the source must not change.
 
 import hashlib
 
+import json
+
 import h5py
 import numpy as np
 import pytest
@@ -107,22 +109,21 @@ def test_a_0x_measurement_converts_and_loads(tmp_path, version):
     with h5py.File(src, 'r') as f:
         assert f['trend/0/orders'].shape == (4, 5)
         np.testing.assert_array_equal(dc.trend[0]['orders'], f['trend/0/orders'][()])
-    # The default layout: channel 0 only (channel 1 is a tachometer), in the
-    # record view of channel 0: its sensor's EU, g.
-    assert dc.chart_set == charts.default_layout([0], lambda ch: ('g', '0-P'))
+    # The default layout: channel 0 only (channel 1 is a tachometer).
+    assert dc.chart_set == charts.default_layout([0])
     with h5py.File(dest, 'r') as f:
         assert f['metadata'].attrs['rev80_version'].startswith('convert-0x')
 
 
-def test_the_layout_follows_the_stored_target_unit(tmp_path):
-    src = _measurement(tmp_path, 5)
-    with h5py.File(src, 'a') as f:
-        f['metadata/channels/0'].attrs['target_unit'] = 'in/s'
-        f['metadata/channels/0'].attrs['amplitude_mode'] = 'RMS'
-    dc = vc.DataCollector()
-    dc.load_data(cv.convert(src))
-    assert [(c.unit, c.amplitude_mode) for c in dc.chart_set.charts] == [
-        ('in/s', ''), ('in/s', 'RMS')]
+def test_the_converted_layout_is_the_default_layout(tmp_path):
+    dest = cv.convert(_measurement(tmp_path, 5))
+    with h5py.File(dest, 'r') as f:
+        stored = json.loads(f['metadata'].attrs['chart_layout_json'])
+    assert stored['version'] == charts.LAYOUT_VERSION == 2
+    assert stored['pages'] == [{'page_id': 'p1', 'name': 'View 1',
+                                'preset': '3 stacked 1:2:1', 'frames': ['c1', 'c2', 'c3']}]
+    assert [c['chart_type'] for c in stored['charts']] == ['waveform', 'spectrum', 'trend']
+    assert charts.ChartSet.from_dict(stored) == charts.default_layout([0])
 
 
 def test_a_v3_measurement_is_refused_and_nothing_is_written(tmp_path):
@@ -190,12 +191,12 @@ def test_a_0x_session_converts_and_loads(old_session, give):
     for key, data in _frames(old_session / 'session.h5', 'session').items():
         np.testing.assert_array_equal(_frames(h5, 'session')[key], data)
     channels = list(range(N_CHANNELS))
-    assert col.chart_set == charts.default_layout(channels, lambda ch: ('mV', '0-P'))
+    assert col.chart_set == charts.default_layout(channels)
     # A burst of the converted session loads, with the session's layout.
     with h5py.File(h5, 'r') as f:
         burst_id = next(k for k in f['burst'].keys())
     col.load_monitor_burst(h5, burst_id)
-    assert col.chart_set == charts.default_layout(channels, lambda ch: ('mV', '0-P'))
+    assert col.chart_set == charts.default_layout(channels)
 
 
 def test_an_older_session_version_is_refused(old_session):

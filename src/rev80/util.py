@@ -71,6 +71,7 @@ THEME_COLORS: dict = {
     # Neutral / UI chrome
     'BACKGROUND':    '#1E1E2E',
     'SURFACE':       '#2A2A3E',
+    'SURFACE_ALT':   '#353550',   # every second card of an editor list
     'ON_SURFACE':    '#C8C8D8',
     'BORDER':        '#48485C',
     'MUTED':         '#787890',
@@ -357,15 +358,42 @@ class UI_Elements:
     # Charts tab -- edits the chart layout (gui_charts_tab.py).
     CONFIG_TAB_CHARTS    = 'CONFIG_TAB_CHARTS'
     CHARTS_TAB_TABLE_GROUP = 'CHARTS_TAB_TABLE_GROUP'
-    CHARTS_TAB_ADD_TYPE  = 'CHARTS_TAB_ADD_TYPE'
-    CHARTS_TAB_ADD       = 'CHARTS_TAB_ADD'
     CHARTS_TAB_USE_LIVE  = 'CHARTS_TAB_USE_LIVE'
     CHARTS_TAB_STATUS    = 'CHARTS_TAB_STATUS'
+    CHARTS_TAB_SUBTABS   = 'CHARTS_TAB_SUBTABS'
+    CHARTS_SUBTAB_CHARTS = 'CHARTS_SUBTAB_CHARTS'
+    CHARTS_SUBTAB_PAGES  = 'CHARTS_SUBTAB_PAGES'
+    # Pages sub-tab
+    PAGES_LIST           = 'PAGES_LIST'          # the group of page selectables
+    PAGES_ADD            = 'PAGES_ADD'
+    DEVSETUP_REFRESH     = 'DEVSETUP_REFRESH'
+    PAGES_REMOVE         = 'PAGES_REMOVE'
+    PAGES_UP             = 'PAGES_UP'
+    PAGES_DOWN           = 'PAGES_DOWN'
+    PAGES_NAME           = 'PAGES_NAME'
+    PAGES_PRESET         = 'PAGES_PRESET'
+    PAGES_PREVIEW        = 'PAGES_PREVIEW'       # the copy of the selected page
+    PAGES_UNPLACED       = 'PAGES_UNPLACED'      # the "Not on a page" text
+
+    @staticmethod
+    def pages_item(pid: str) -> str:
+        """The selectable of a page in the page list."""
+        return f'PAGES_ITEM_{pid}'
+
+    @staticmethod
+    def pages_frame(i: int) -> str:
+        """The pane combo of frame `i` of the selected page."""
+        return f'PAGES_FRAME_{i}'
+
+    @staticmethod
+    def charts_add(chart_type: str) -> str:
+        """The "+ <type>" button of the Charts tab."""
+        return f'CHARTS_TAB_ADD_{chart_type}'
 
     @staticmethod
     def charts_row(cid: str, part: str) -> str:
-        """A widget of a Charts-tab row: 'row', 'remove', 'name', 'unit', 'xy0',
-        'xy1', 'swap', 'rpm', 'tach', 'avg', 'n' or 'window'."""
+        """A widget of a Charts-tab row: 'row', 'remove', 'name', 'unit', 'mode', 'orbit0',
+        'orbit1', 'swap', 'rpm', 'tach', 'avg', 'n' or 'window'."""
         return f'CHARTS_ROW_{cid}_{part.upper()}'
 
     @staticmethod
@@ -566,10 +594,6 @@ class UI_Elements:
         return f'SCOPE_CH{ch}_NAME_TEXT'
 
     @staticmethod
-    def scope_ch_hdr_theme(ch: int, enabled: bool) -> str:
-        return f'SCOPE_CH{ch}_HDR_THEME_{"ON" if enabled else "OFF"}'
-
-    @staticmethod
     def ch_header_text(ch: int) -> str:
         return f'CH{ch}_HEADER_TEXT'
 
@@ -587,25 +611,43 @@ class UI_Elements:
         return f'CH{ch}_RESULT_SECTION'
 
     # ── Charts (rev80.charts). Tags come from the chart_id, never the name.
-    MAIN_CHART_TAB_BAR = 'MAIN_CHART_TAB_BAR'
-    CHART_CARDS        = 'CHART_CARDS'     # the result cards of every spectrum chart
+    MAIN_CHART_TAB_BAR = 'MAIN_CHART_TAB_BAR'   # one tab for each page
+    MAIN_PANES         = 'MAIN_PANES'   # the controls and charts panes, 1:4
 
     @staticmethod
-    def chart_tab(cid: str) -> str:
-        return f'CHART_{cid}_TAB'
+    def page_tab(pid: str) -> str:
+        return f'PAGE_{pid}_TAB'
 
     @staticmethod
-    def chart_plot(cid: str) -> str:
-        return f'CHART_{cid}_PLOT'
+    def page_host(pid: str) -> str:
+        """The child window that fills a page tab and holds its rows."""
+        return f'PAGE_{pid}_HOST'
+
+    @staticmethod
+    def pane(cid: str) -> str:
+        """The frame container that holds a pane (a chart or a summary)."""
+        return f'PANE_{cid}'
+
+    @staticmethod
+    def summary_grid(cid: str) -> str:
+        """The table of the cards of a summary pane."""
+        return f'SUMMARY_{cid}_GRID'
+
+    @staticmethod
+    def chart_plot(cid: str, sub: int = 0) -> str:
+        """The plot of a chart; `sub` 1 is the second subplot of a chart with two units."""
+        return f'CHART_{cid}_PLOT' + (f'{sub}' if sub else '')
 
     @staticmethod
     def chart_axis(cid: str, axis: str) -> str:
-        """axis: 'x', 'y' or 'y2'."""
+        """axis: 'x' and 'y' (the first unit), 'yb' (the second unit: a
+        second y axis or the second subplot), 'xb' (the x axis of the second
+        subplot) or 'y2' (shaft speed)."""
         return f'CHART_{cid}_AX_{axis.upper()}'
 
     @staticmethod
-    def chart_legend(cid: str) -> str:
-        return f'CHART_{cid}_LEGEND'
+    def chart_legend(cid: str, sub: int = 0) -> str:
+        return f'CHART_{cid}_LEGEND' + (f'{sub}' if sub else '')
 
     @staticmethod
     def chart_note(cid: str) -> str:
@@ -632,14 +674,14 @@ class UI_Elements:
         return f'CHART_{cid}_ONE_X_CH{ch}'
 
     @staticmethod
-    def chart_cursor(cid: str) -> str:
-        """The browse cursor on a trend chart."""
-        return f'CHART_{cid}_CURSOR'
+    def chart_cursor(cid: str, sub: int = 0) -> str:
+        """The browse cursor on a trend chart, one for each subplot."""
+        return f'CHART_{cid}_CURSOR' + (f'{sub}' if sub else '')
 
     @staticmethod
-    def chart_bursts(cid: str) -> str:
-        """The burst-time lines on a trend chart."""
-        return f'CHART_{cid}_BURSTS'
+    def chart_bursts(cid: str, sub: int = 0) -> str:
+        """The burst-time lines on a trend chart, one for each subplot."""
+        return f'CHART_{cid}_BURSTS' + (f'{sub}' if sub else '')
 
     @staticmethod
     def chart_env(cid: str, part: str) -> str:
@@ -647,14 +689,9 @@ class UI_Elements:
         return f'CHART_{cid}_ENV_{part.upper()}'
 
     @staticmethod
-    def card_group(cid: str) -> str:
-        """The collapsing header that holds the cards of one spectrum chart."""
-        return f'CARD_{cid}_GROUP'
-
-    @staticmethod
     def card(cid: str, ch: int, part: str = '') -> str:
-        """A result card, or one of its fields: 'overall', 'scalars', 'one_x',
-        'avg', 'found' or 'peaks' (the table)."""
+        """A result card of a summary pane, or one of its fields: 'title',
+        'overall', 'scalars', 'one_x', 'avg', 'found' or 'peaks' (the table)."""
         return f'CARD_{cid}_CH{ch}' + (f'_{part.upper()}' if part else '')
 
     @staticmethod

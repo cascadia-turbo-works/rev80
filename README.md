@@ -232,9 +232,9 @@ This procedure uses the simulated sensor, so you can do it without a scope.
 6. Click **Close**. Rev80 applies all tabs and saves them.
 7. In the **Acquisition** card, click **Stopped** to start the stream. The
    button then shows **Running**.
-8. Read the result card for each channel in the right column, under the
-   name of the spectrum chart: **Overall**, **Crest** and **Kurt**, and the
-   peak table.
+8. Read the result card for each channel in the **Summary** pane at the
+   bottom of the page: **Overall**, **Crest** and **Kurt**, and the peak
+   table.
 9. Click **Running** to stop the stream.
 10. In the **File** card, type a note in **Measurement Notes**. Click
     **Save**.
@@ -252,72 +252,92 @@ This section describes the controls. The labels come from the source code
 
 ### Main window
 
-The main window has three columns.
+The main window has two panes: the controls on the left and the charts on
+the right, at 1:4 of the window width. Drag the border between them to
+change the split.
 
-**Left column (controls):**
+**Left pane (controls):**
 
 | Card | Controls |
 |---|---|
 | Device | **Setup** opens the Device tab. A colored square shows **Connected** (green), **File Loaded** (yellow) or **Not Connected** (red). |
 | Channels | **Setup** opens the Channels tab. **Sensor** opens the Sensors tab. One line for each enabled channel: name, sensor, unit. A tachometer channel shows its name and rotation unit, for example `Tach A : RPM`. The **Gen** line shows the signal generator state. |
 | Acquisition | **Setup** opens the Acquisition tab. The large button starts and stops the stream: **Stopped** (red), **Waiting** (yellow), **Running** (green). **Single** captures one frame. **Autoscale** fits all plot axes. A change to the charts, the channels, the sensors or the band builds the charts again and autoscales them; a settings change that does not change the charts keeps your zoom. **Clear Cache** deletes the frame cache and the trends. Each start of the stream, and each **Single**, also clears them: the time axis starts again at 0. **Browse Waveforms** steps through the cached frames when the stream is stopped; type a frame number in the field and press Enter to go to that frame (1 is the oldest). The row reads `Frame N / M`: M is the cache depth, the number of frames the cache holds when full, so an empty cache reads `Frame 0 / M`. **Spectrum Setup** shows F_max, bin size, lines, display rate, frame time, window and high-pass. A red "rate degraded" line shows when the USB stream delivers less than the requested rate. |
+| Results | Below the Acquisition card. **Channel Warnings** shows "Overvoltage Ch X" when a channel clips. The **Frame** card shows the capture time, the block size (samples) and the sample rate (the achieved raw rate, Hz), and burst and session data when you browse a session. One card for each enabled tachometer channel shows the shaft speed, the reading quality, the edge count and the duty cycle. The warnings and the tachometer cards show only when they apply. |
 | Monitor Mode | **Setup** opens the Monitor tab. **Monitor** starts and stops a recording. **Reset Baseline** restarts the anomaly baseline. **Record Burst** starts a manual burst. The status text shows elapsed time, captures, bursts and the time to the next capture. **Load Session** opens the session browser. |
 | File | **Save** writes the frame cache to an `.h5` file. **Load** opens an `.h5` file. **Measurement Notes** is saved in the file. |
 
-**Center column (charts):**
+**Right pane (charts):**
 
-One tab for each chart of the chart layout. **Charts**, on the Channels
-card beside **Sensor**, opens the Charts tab of the configuration dialog. Each chart has one unit
-and one amplitude mode for all its series. The unit and mode on the Channels tab are
-the record unit: what Rev80 stores and trends.
+One tab for each page of the chart layout. A page is split into frames by
+its preset (for example `3 stacked 1:2:1` or `2x2`), and each frame shows
+one pane: a chart or a summary. **Charts**, on the Channels card beside
+**Sensor**, opens the Charts tab of the configuration dialog. Each channel
+sets its own unit and amplitude mode (**Unit** and **Amplitude** on the
+Channels tab, the record unit). Every chart and every summary card shows the
+channel in that unit and mode, and Rev80 stores and trends it.
 
-- **Time waveform**: the band-limited waveform in the chart unit.
+A chart shows at most two units. A unit includes the amplitude mode on a
+Spectrum, a Trend or an Envelope chart: `g 0-P` and `g RMS` are two units.
+**Two units** in the chart options sets how they show:
+
+- **Second y axis** (the default): one plot, the second unit on a y axis
+  on the right.
+- **Subplots**: two plots of equal height, one above the other, with one
+  shared x axis. A zoom or a pan on x moves both.
+
+A Trend with **Shaft speed** has the shaft speed on one more y axis.
+
+The frames fill the page. Rev80 splits the page height by the preset ratios
+and splits it again 0.3 s after the window size stops changing. Drag the
+lower edge of a row, or a column border, to change a split; the next window
+resize resets it. An empty frame says how to fill it.
+
+- **Time waveform**: the band-limited waveform in the unit of each channel.
 - **Spectrum**: the amplitude spectrum from 0 Hz to F_max, with a 1x
   marker when a tachometer reads. It has no peak markers: click a legend
-  entry to hide a trace, and use the crosshair to read a line. The result
-  cards list the peaks.
+  entry to hide a trace, and use the crosshair to read a line. A Summary
+  pane lists the peaks.
 - **Trend**: the overall of each channel against time. The axis label shows
   the unit, the amplitude mode and the declared band. Burst trigger times
   show as vertical lines when you load a session. With **Shaft speed** on,
   a second y axis shows the shaft speed in the **Rate units** of the
-  Tachometer tab. The chart unit does not change it. A frame with no usable
+  Tachometer tab. A channel unit does not change it. A frame with no usable
   reading has no point.
 - **Envelope**: the envelope spectrum of a demodulation band, in the
-  sensor quantity: the chart unit changes only the SI scale and the
-  amplitude mode. 0-P is the sideband amplitude. See
+  sensor quantity (for example `g` for an accelerometer whose record unit
+  is `in/s`) and the channel's amplitude mode. 0-P is the sideband
+  amplitude. See
   [Envelope analysis](#envelope-analysis).
-- **XY**: channel Y against channel X, from the same frame, in one unit,
-  with equal axis scales.
+- **Orbit**: channel Y against channel X, from the same frame, each axis
+  in the unit of its channel. In one unit, the axis scales are equal. In
+  two units, the note above the plot says that the shape is not to scale.
+- **Summary**: one result card for each channel. A card shows its channel
+  in the channel's record unit and mode, so channels with different units
+  can be on one summary. Each card has the **Overall**, **Crest** and
+  **Kurt**, the 1x level when a tachometer reads, the peak count ("N
+  peaks", "N peaks, showing M", "no significant peaks"), the averaging
+  count ("averaging N of M frames") when the summary averages, and the peak
+  table. Crest factor and kurtosis are never averaged. With averaging off,
+  a card shows the record result of the frame: the values that a monitor
+  recording stores. The cards fill the pane in as many columns as whole
+  cards fit, from one column in a narrow pane to one row in a wide pane.
+  When there are more cards than the height holds, the pane scrolls.
 
-The default layout has a Time waveform and a Spectrum chart, with all
-vibration channels, in the record unit and mode of the first. It has no
-Trend chart; use the Charts tab to add one.
+The default layout is one page, **View 1**, `3 stacked 1:2:1`: a Time
+waveform, a Spectrum and a Trend, with all vibration channels. Each chart
+shows a second unit on a **Second y axis**. It has no Summary pane; use the
+Charts tab to add one.
 
-A channel that cannot show the chart unit has an empty series. Its legend
-label gives the reason, for example "Ch B: no sensor, cannot show in/s".
-Rev80 never shows mV on an engineering-unit axis. A note at the top of the
-tab lists the channels of the chart that it cannot show.
+A channel that a chart cannot show has an empty series. Its legend label
+gives the reason, for example "Ch C: a third unit (mm P-P); the chart has
+g 0-P and in/s RMS". This occurs when a channel's unit changes after it is
+checked, or in the default layout with three units. Rev80 never shows mV on
+an engineering-unit axis. A note at the top of the pane lists the channels
+of the chart that it cannot show.
 
-Only the chart on screen is drawn on each frame. When you select a tab,
-Rev80 draws its chart at once from the frame on screen.
-
-**Right column (results):**
-
-- **Channel Warnings**: shows "Overvoltage Ch X" when a channel clips.
-- **Frame** card: capture time, block size (samples), sample rate (the
-  achieved raw rate, Hz). It also shows burst and session data when you
-  browse a session.
-- One card for each enabled tachometer channel: the shaft speed, the
-  reading quality, the edge count and the duty cycle.
-- One group of cards for each Spectrum chart, under a header with the name
-  of the chart. Click the header to open or close the group. The cards
-  update on each frame, also when the group is closed or the chart is not
-  on screen. Each card has the **Overall**, **Crest** and **Kurt**, the 1x
-  level when a tachometer reads, the peak count ("N peaks", "N peaks,
-  showing M", "no significant peaks"), the averaging count ("averaging N of
-  M frames") when the chart averages, and the peak table. The overall, the
-  1x level and the peaks are in the unit and mode of the chart. Crest
-  factor and kurtosis are never averaged.
+Only the panes on screen are drawn and computed on each frame. When you
+select a tab, Rev80 draws its panes at once from the frame on screen.
 
 ### Configuration dialog
 
@@ -328,9 +348,9 @@ once, and starts the stream again if it was running.
 | Tab | Controls |
 |---|---|
 | Device | Detected devices, **Connect** / **Disconnect**, refresh. |
-| Channels | For each channel: **Enable**, **Name**, **Coupling** (AC/DC), **Range** (±10 mV to ±20 V), **Sensor**, **Unit**, **Amplitude** (RMS, 0-P, P-P). A tachometer channel shows read-only. |
+| Channels | One card for each channel. Header: **Enable**, the colour swatch and the name (grey when the channel is off). Panes: **Name**, **Input** (coupling AC/DC above range ±10 mV to ±20 V), **Sensor**, **Unit**, **Amplitude** (RMS, 0-P, P-P). A tachometer channel shows read-only. |
 | Tachometer | **Channel**, **Polarity**, **Threshold** (adaptive/fixed), **Level (mV)**, **Min ampl. (mV)**, **Rate units**, **Reflector (mm)**, **Pulses/rev**, **Start**/**Stop**, and a live plot of the tach signal. See [Tachometer](#tachometer). |
-| Charts | The chart layout: one row for each chart. See [Charts tab](#charts-tab). |
+| Charts | The chart layout: the panes (charts and summaries) and the pages. See [Charts tab](#charts-tab). |
 | Sensors | **Sensor Library** list, **Add**, **Delete**. For the selected sensor: **Name**, **Source EU**, **Sensitivity (mV/eu)**, **Notes**. |
 | Acquisition | **Freq. Range**, **Freq. Resolution**, **Highpass** and its **Hz**, **Overall Band** with **min** and **max Hz**, **Cache Frames**, **Welch Overlap %**, **FFT Window**, **Peak Sig., dB**, **Max Shown**. Read-only: **Sample Rate**, **Spectral Lines**, **Acq. Time**, **Rec. Window**, **Memory**. |
 | Generate | Signal generator. See [Signal generator](#signal-generator). |
@@ -341,27 +361,52 @@ Settings with no widget are in the YAML files only. See
 
 ### Charts tab
 
-The Charts tab sets which channels show on which chart, in which unit. The
-table has one row for each chart, in the order of the main-window tabs:
+The Charts tab sets which channels show on which pane, and where each pane
+is. The channel sets the unit (Channels tab). It has two sub-tabs.
 
-| Column | Content |
+**Charts** has one card for each pane. The card backgrounds alternate, so
+each card is distinct. The header has the type (Time waveform, Spectrum,
+Trend, Envelope, Orbit or Summary), the **Name** (the plot title, and the name
+in the frame lists) and the remove button. The last pane cannot be
+removed. Below the header are three panes:
+
+| Pane | Content |
 |---|---|
-| **-** | Removes the chart. The last chart cannot be removed. |
-| Type | Time waveform, Spectrum, Trend, Envelope or XY. |
-| Name | The tab label. |
-| Channels | One checkbox for each vibration channel, in the channel colour. An XY chart has an **X** and a **Y** channel and **Swap**. |
-| Unit | The unit and amplitude mode of every series on the chart. |
-| Options | Trend: **Shaft speed** on a second y axis, and the tachometer channel. Spectrum: **Average**, the number of frames, and the time that they cover. |
+| Channels | One checkbox for each vibration channel, in the channel colour, four to a line. An Orbit chart has an **X** and a **Y** channel and **Swap**. |
+| Units | The units of the checked channels, one line each (at most two). A Summary shows "Record unit": each card uses its channel's record unit and mode. |
+| Options | Stacked. Time waveform, Spectrum, Trend and Envelope: **Two units**, **Subplots** or **Second y axis**. Trend: **Shaft speed** on its own y axis, and the tachometer channel. Spectrum and Summary: **Average**, the number of frames, and the time that they cover. |
 
-To add a chart, select its type below the table and click **+**. A new
-chart has the record unit of the first vibration channel and every channel
-that can show that unit. An Envelope chart has the sensor unit, 0-P.
+To add a pane, click its type under **Add charts**, below the cards
+(**+ Spectrum**, **+ Orbit** and so on). The new pane goes to the first
+empty frame of the page selected on the Pages sub-tab; with no empty frame it is not on a page. The status line says
+where it went. A new chart has every vibration channel, in channel order,
+up to two units: the channels of a third unit are not checked. A new
+Summary has every vibration channel.
 
-The unit list has only the units that every checked channel can show: the
-sensor unit and the units within two integration steps of it. A channel
-with no sensor shows mV only. An Envelope chart shows the sensor quantity
-only. A channel that cannot show the chart unit has its checkbox disabled,
-and its tooltip gives the reason. A tachometer channel is never a series;
+**Pages** edits the pages, in the order of the main-window tabs:
+
+- Left: the page list. Below it, four small buttons: add an empty page,
+  remove the selected page, move it up, move it down. The last
+  page cannot be removed.
+- Right: the **Name** of the selected page, its **Layout preset**, and a
+  copy of the page at the same ratios. Each frame has a list: "(empty)" and every pane by name and
+  type.
+- Below: "Not on a page", the panes that are in no frame. They are kept,
+  with their settings, but not shown.
+
+Three rules keep the panes:
+
+- A pane is in one frame at most. Select a placed pane for another frame
+  and it moves; its old frame becomes empty. The status line says so.
+- Nothing is lost. A preset with fewer frames, a removed page, or a pane
+  put over another sends the panes that no longer have a frame to "Not on
+  a page". The status line names them.
+- A new pane goes to the first empty frame of the selected page.
+
+When the checked channels of a chart have two units, the checkbox of a
+channel with a third unit is disabled, and its tooltip gives the reason.
+Uncheck a channel to free a unit. A checked channel can always be
+unchecked. An Orbit and a Summary have no unit limit. A tachometer channel is never a series;
 select it as the shaft speed of a Trend chart.
 
 The table does not remove a channel that is not in the data now. The
@@ -809,8 +854,8 @@ Rev80 does these steps:
 4. Amplitude spectrum of the envelope, 0 Hz to 500 Hz.
 
 The envelope uses the raw rate (25600 Hz nominal, 12800 Hz Nyquist). F_max
-has no effect on it. The amplitude is in the unit and mode of the chart.
-The unit is the quantity of the sensor (for example `g` or `mm/s2` for an
+has no effect on it. The amplitude is in the amplitude mode of the
+channel. The unit is the quantity of the sensor (for example `g` or `mm/s2` for an
 accelerometer), with no integration. `0-P` is the sideband amplitude; RMS
 and P-P are scaled from it.
 
@@ -1349,24 +1394,52 @@ display unit and amplitude mode are channel settings, not sensor settings.
 The chart layout for live data. The **Charts** tab writes it when you close
 the dialog with live data on screen. Headless reads it and stores the
 layout in each session. If the file does not exist, Rev80 uses the default
-layout (a Time waveform and a Spectrum). If the file cannot be read or has
-no valid chart, Rev80 logs a warning, uses the default layout and does not
-change the file. Rev80 skips an invalid chart entry and logs it.
+layout (a Time waveform, a Spectrum and a Summary). If the file cannot be
+read or has no valid chart, Rev80 logs a warning, uses the default layout
+and does not change the file. Rev80 skips an invalid chart entry and logs
+it.
+
+The file has panes (`charts`) and pages (`pages`). A page is one tab of the
+main window: a preset split into frames, with one pane or none in each
+frame. A pane is in one frame at most. A pane in no frame is kept, but not
+shown. Rev80 repairs a bad page entry and logs a warning: a frame that names
+no pane, or a pane already placed, becomes empty; a page with an unknown
+preset is skipped. The preset names of earlier test builds are read with
+their new names: `1` as `single plot`, and `3 side by side` as
+`2 side by side` (its third pane is then not on a page). A file of version 1, or one with no `pages`, gets one page
+for each chart; a spectrum gets a summary pane beside it (preset
+`main + side 3:1`). A chart type `xy` of an earlier version is read as
+`orbit`. Rev80 writes version 2 at the next save.
 
 ```yaml
-version: 1
+version: 2
 charts:
 - chart_id: c1              # stable; do not change it
-  chart_type: spectrum      # waveform, spectrum, trend, envelope, xy
+  chart_type: spectrum      # waveform, spectrum, trend, envelope, orbit, summary
   name: Spectrum
-  channels: [0, 1]          # xy: [x, y]
-  unit: in/s
-  amplitude_mode: RMS       # '' for waveform and xy
+  channels: [0, 1]          # orbit: [x, y]
+  unit: in/s                # '' for summary: each card uses its channel's unit
+  amplitude_mode: RMS       # '' for waveform, orbit and summary
   show_rpm: false           # trend: shaft speed on y2
   tach_channel: null
-  averaging: true           # spectrum
+  averaging: true           # spectrum and summary
   n_averages: 8
+pages:
+- page_id: p1               # stable; do not change it
+  name: Main
+  preset: 3 stacked 1:2:1   # see below
+  frames: [c2, c1, c3]      # row by row; null for an empty frame
 ```
+
+| Preset | Frames |
+|---|---|
+| `single plot` | 1 |
+| `2 side by side` | 2, equal widths |
+| `main + side 3:1` | 2, widths 3:1 |
+| `2 stacked` | 2, equal heights |
+| `3 stacked 1:2:1` | 3, heights 1:2:1 |
+| `2 over 1` | 2 on top, 1 below |
+| `2x2` | 4 |
 
 ### Logging
 
@@ -1560,9 +1633,8 @@ read the result in `main.log` and `error.log` in `Documents\Rev80\logs\`.
 | Measurement file, version 3 | Not converted. Open it in Rev80 0.1.5, save it again, then convert that copy |
 
 The data does not change. The copy gets the new version, `rev80_version`
-= `convert-0x <version>` and the default chart layout: one time waveform
-and one spectrum with every vibration channel, in the record unit and mode
-of the first. A copy that exists is not overwritten. The exit code is 1
+= `convert-0x <version>` and the default chart layout: a time waveform,
+a spectrum and a trend with every vibration channel. A copy that exists is not overwritten. The exit code is 1
 when a path does not convert. The session browser lists the converted
 session beside the source, which it shows as "(other version)".
 

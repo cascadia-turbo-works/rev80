@@ -29,10 +29,8 @@ FRAME_S = 0.5
 
 def _layout():
     return ChartSet((
-        ChartSpec('c1', 'spectrum', 'Velocity', channels=(0,), unit='in/s',
-                  amplitude_mode='RMS', averaging=True, n_averages=4),
-        ChartSpec('c5', 'trend', 'Accel trend', channels=(0,), unit='g',
-                  amplitude_mode='0-P', show_rpm=True, tach_channel=1),
+        ChartSpec('c1', 'spectrum', 'Velocity', channels=(0,), averaging=True, n_averages=4),
+        ChartSpec('c5', 'trend', 'Accel trend', channels=(0,), show_rpm=True, tach_channel=1),
     ))
 
 
@@ -163,10 +161,7 @@ def test_no_or_a_bad_layout_gives_the_default_and_a_warning(measurement, stored,
     dc = vc.DataCollector()
     with caplog.at_level(logging.WARNING):
         dc.load_data(measurement)
-    # The record view of the file's channel 0: its sensor's EU (g), not mV.
-    # The load runs before a front end assigns the file's sensors.
-    assert dc.chart_set == charts.default_layout([0], lambda ch: ('g', '0-P'))
-    assert [c.unit for c in dc.chart_set.charts] == ['g', 'g']
+    assert dc.chart_set == charts.default_layout([0])
     assert 'chart layout' in caplog.text
 
 
@@ -187,8 +182,52 @@ def test_headless_takes_charts_yaml(monkeypatch, tmp_path):
     monkeypatch.setattr(cfg_mod.sys, 'platform', 'linux')
     dc = _live()
     dc.chart_set = None
-    default = charts.default_layout(dc.config.vibration_channels, dc.default_view_of)
+    default = charts.default_layout(dc.config.vibration_channels)
     assert _chart_set_for(dc) == default
     cfg_mod.ensure_config_dir()
     charts.save_chart_set(cfg_mod.charts_config_path(), _layout())
     assert _chart_set_for(dc) == _layout()
+
+
+# ---------------------------------------------------------------------------
+# Layout version 2: pages
+# ---------------------------------------------------------------------------
+
+def _paged():
+    cs = _layout().with_new_page('Main', '2 stacked')
+    return cs.place('p1', 0, 'c5').place('p1', 1, 'c1')
+
+
+def test_a_measurement_file_keeps_the_pages(tmp_path):
+    dc = _live()
+    dc.chart_set = _paged()
+    for i in range(2):
+        _feed(dc, i)
+        tick(dc)
+    path = tmp_path / 'p.h5'
+    dc.save_data(path)
+    assert json.loads(_meta(path)['chart_layout_json'])['version'] == 2
+    back = vc.DataCollector()
+    back.load_data(path)
+    assert back.chart_set == _paged()
+    assert back.chart_set.page('p1').frames == ('c5', 'c1')
+
+
+def test_a_session_keeps_the_pages():
+    dc = _live()
+    dc.chart_set = _paged()
+    s = session_from(collector=dc, session_id='x', interval_s=1.0, pre_buffer_s=1.0,
+                     burst_duration_s=1.0, max_burst_s=5.0)
+    assert ChartSet.from_dict(s.chart_layout) == _paged()
+
+
+def test_a_version_1_layout_in_a_file_gets_pages_and_a_summary(measurement):
+    v1 = {'version': 1, 'charts': [c.to_dict() for c in _layout().charts]}
+    with h5py.File(measurement, 'a') as f:
+        f['metadata'].attrs['chart_layout_json'] = json.dumps(v1)
+    dc = vc.DataCollector()
+    dc.load_data(measurement)
+    cs = dc.chart_set
+    assert [c.chart_type for c in cs.charts] == ['spectrum', 'trend', 'summary']
+    assert [(p.preset, p.frames) for p in cs.pages] == [
+        ('main + side 3:1', ('c1', 'c6')), ('single plot', ('c5',))]

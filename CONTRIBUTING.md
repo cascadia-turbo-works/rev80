@@ -186,7 +186,7 @@ doc/
 | `simulation.py` | `SimulatedSensor` and the signal generators |
 | `scope_sensor.py` | `ScopeSensor`: IEPE sensor name, sensitivity (mV per EU), engineering units, UUID, notes |
 | `scope_sensor_registry.py` | `ScopeSensorRegistry`: the YAML sensor library |
-| `charts.py` | The chart layout: `ChartSpec`, `ChartSet`, the unit rule `unit_reachable()` (also used by the collector views), `problems()`, `default_layout()`, `charts.yaml` load and save. No dearpygui import |
+| `charts.py` | The chart layout: panes (`ChartSpec`), pages (`PageSpec`, `PRESETS`) and `ChartSet` with the page edits (a pane is in one frame at most; a smaller preset or a removed page never deletes a pane), the unit rule `unit_reachable()` (also used by the collector views), `problems()`, `default_layout()`, `migrated_layout()` for a layout with no pages, `charts.yaml` load and save. No dearpygui import |
 | `convert_0x.py` | `rev80 convert-0x`: a converted copy of a 0.x data file, with the default chart layout. Reads with `h5py` only; the app has no reader for the 0.x layouts |
 | `config.py` | Config directory, YAML load and save (atomic), built-in defaults, `channel_role_state()`, `charts_config_path()` |
 | `sample.py` | `AcquisitionSettings`, `VibeSample`, `ChannelResult` |
@@ -196,7 +196,8 @@ doc/
 | `envelope.py` | Envelope (demodulation) spectrum and `suggest_band()` |
 | `gui.py` | `GUI`: dearpygui layout, render loop, dialogs, file I/O, monitor card, session browser |
 | `gui_charts_tab.py` | `ChartsTab`: the Charts tab of the configuration dialog; edits a working copy of the layout, applied at Close |
-| `gui_charts.py` | `ChartsView`: one main-window tab for each chart of `DataCollector.chart_layout()`, the result cards of each spectrum chart, the renderers for each chart type, the envelope band controls |
+| `gui_charts.py` | `ChartsView`: one main-window tab for each page of `DataCollector.chart_layout()`, a pane in each frame, the renderers for each chart type, the summary pane (result cards in the record unit of each channel, reflowed to the pane width), the envelope band controls |
+| `gui_pages.py` | Page grids: `split_heights()`, `columns_for()`, `build_grid()` (child-window rows, a stretch table for the columns), `fit_rows()`, `SizeWatch` (a size reported once it is still for 0.3 s). Sizes come from measured items, never from an estimate of free screen space |
 | `headless.py` | `rev80 headless` / `rev80-headless`: the interval datalogger with no GUI |
 | `monitor/session.py` | `MonitorSession` and the shared session factory: `session_from()`, `channel_snapshot_for()`, `sensor_snapshot_for()`, `pre_buffer_frames_for()`, `required_cache_frames()` |
 | `monitor/gate.py` | `IntervalGate`: capture schedule on a fixed grid; burst entry and exit |
@@ -268,15 +269,28 @@ DataCollector.receive_data()
   the tick.
 - The record results (the channel's target unit and mode, never averaged)
   go to the monitor and set the overflow warnings.
-- **The charts** (`gui_charts.ChartsView.render(snapshot)`): each chart asks
-  for its own view, `result_view(snapshot, ch, chart unit, chart mode,
+- **The charts** (`gui_charts.ChartsView.render(snapshot)`): each series
+  is the record view of its channel, `result_view(snapshot, ch, None, None,
   n_averages)`, with N = the chart's `n_averages` clamped to `cache_frames`
-  when the chart averages, else 1. Only the chart on screen draws its
-  series. The cards of every spectrum chart update on each frame. A tab
-  change draws the new chart at once from the last snapshot
-  (`render(snapshot, force=chart_id)`), because dearpygui reports a new
-  tab's plot visible only after it draws it. The memo of the tick makes a
-  view that two charts share cost one computation.
+  when the chart averages, else 1. An envelope series is the sensor
+  quantity in the channel's mode (`charts.series_view()`). A summary card
+  asks for the same record view, so with averaging off it is the record
+  result. `charts.unit_groups()` puts the channels of a chart into at most
+  two units (unit and mode); a channel of a third unit gets an empty
+  series. Two units are two subplots (`dpg.subplots`, linked x) or a
+  second y axis, by `ChartSpec.unit_axes`. Only the panes on screen are drawn and computed; a pane on no
+  page has no widgets. A tab change draws the panes of the new page at once
+  from the last snapshot (`render(snapshot, force=page_id)`), because
+  dearpygui reports a new tab's frame visible only after it draws it. The
+  memo of the tick makes a view that two panes share cost one computation;
+  summaries draw first, and a result with peaks serves a spectrum's request
+  without peaks.
+- **Sizes** (`ChartsView.watch_sizes()`, once for each render tick): the
+  page on screen measures its host and each summary pane. A size that is
+  still for 0.3 s splits the rows again (`gui_pages.fit_rows()`) or sets
+  the card columns (`reflow_summary()`). A new column count builds the cards
+  again and redraws, because dearpygui's `move_item` takes about 0.4 s for
+  each item.
 - The layout in effect is `DataCollector.chart_layout()`: `chart_set`, else
   `default_chart_layout()` (`charts.default_layout()` of the vibration
   channels). A spectrum chart averages `n_averages_for(spec)` frames. The
@@ -2053,16 +2067,16 @@ the table). The total with the loop at 8 channels is 10.2 ms (8 x 1.274 ms).
 `tests/test_peak_selection.py`,
 `test_running_median_bit_identical_to_the_loop`, is the equality test.
 
-**Charts: only the chart on screen draws.** With an envelope chart in the
+**Panes: only the panes on screen draw.** With an envelope chart in the
 layout but another tab selected, the chain (a `butter` design, a
 `sosfiltfilt`, a Hilbert transform) costs about 2.8 ms for each channel and
 frame, plus 1.4 ms to 1.9 ms when the band is automatic (`suggest_band`).
 **Measured on:** 2026-09-11; the machine is not recorded.
-`ChartsView.on_screen(chart_id)` applies the same rule to every chart type.
-It queries the plot, not the tab, because an unselected tab shows its header
-button and always reports visible. It fails open: on any error it returns
-True, because a blank plot with no reason is worse than CPU time. The cards
-of a spectrum chart update also when it is not on screen.
+`ChartsView.on_screen(chart_id)` applies the same rule to every pane type,
+the summary included. It queries the pane's frame, not the tab, because an
+unselected tab shows its header button and always reports visible. It fails
+open: on any error it returns True, because a blank plot with no reason is
+worse than CPU time.
 
 GUI time for each frame (`GUI._display_frame_inner`), 8 channels, each with
 a g sensor, `GenerateBearingVibration` plus noise, default acquisition
@@ -2080,14 +2094,48 @@ the dearpygui item updates, not the drawing.
 | Before the charts: Spectrum, Trend, Time Series, all drawn | 18.2 to 18.7 (19.0 to 20.2) | 18.1 (22.1) |
 | Waveform, spectrum, trend; chart unit = record unit | 16.0 to 16.6 (16.9 to 17.3) | 17.2 (20.4) |
 | Waveform, spectrum, trend; chart unit in/s RMS, record unit g 0-P | 20.2 to 20.7 (20.5 to 21.1) | 21.2 (24.2) |
-| Six charts: the above, a second spectrum (g 0-P), an envelope, an XY | 23.2 to 23.8 (23.8 to 25.0) | 23.3 (27.1) |
+| Six charts: the above, a second spectrum (g 0-P), an envelope, an orbit | 23.2 to 23.8 (23.8 to 25.0) | 23.3 (27.1) |
 
 - A chart unit that is not the record unit costs one more view for each
-  channel: about 4 ms at 8 channels.
-- A second spectrum chart costs its cards: about 3 ms at 8 channels.
+  channel: about 4 ms at 8 channels. Charts now show the record view
+  only, so the faster row applies.
+- A second spectrum chart cost its cards: about 3 ms at 8 channels. Since
+  the summary pane, a spectrum has no cards.
 - Before the pool pushed only changes, the six-chart case was 26.0 to
   26.3 ms: each table of 50 rows made about 100 `configure_item` calls for
   each frame.
+
+**Pages and the summary pane: no new cost.** The same method as above
+(`GUI._display_frame_inner`, 8 channels, each with a g sensor,
+`GenerateBearingVibration`, default acquisition settings, median of 40
+calls after 5, p90 in brackets), each case in its own process. The panes
+of the page on screen report visible. Old: commit `16af505`, the spectrum
+tab on screen and the cards of the spectrum updating. **Measured on:**
+i7-1260P, 2026-12-02, a dearpygui context with no viewport, simulated
+frames at 25600 Hz, two runs. The absolute times are higher than the
+table above, measured in October on the same machine; compare only rows
+of one day. Not measured on a 4824A.
+
+| Layout, 8 channels | Run 1 (ms) | Run 2 (ms) |
+|---|---|---|
+| Old: waveform, spectrum, trend; spectrum on screen, cards update | 31.7 (33.0) | 31.3 (32.4) |
+| Old: one spectrum, cards update | 31.3 (33.6) | 33.3 (34.4) |
+| New: the same three charts, one page each; spectrum on screen, no summary | 27.2 (31.5) | 28.4 (30.9) |
+| New: one spectrum on a page | 27.1 (28.7) | 28.6 (31.2) |
+| New: default page, waveform + spectrum + summary on screen | 33.8 (37.9) | 32.5 (33.1) |
+| New: `2x2`, waveform + spectrum + trend + summary on screen | 32.6 (33.5) | 32.8 (34.4) |
+| New: a summary of 8 channels alone | 31.6 (32.9) | 30.1 (33.2) |
+
+- The cards of 8 channels cost about 4 ms: a spectrum alone is 27 to 29 ms
+  against 31 to 33 ms with its cards.
+- The default page, with the spectrum and the summary both on screen, costs
+  the same as the old spectrum with cards: the summary computes the view
+  with peaks first, and the spectrum reuses it.
+- A summary off screen costs nothing. The old cards updated on every
+  frame.
+- `ChartsView.watch_sizes()` is not in these numbers: it runs once for each
+  render tick and reads one rectangle size for the page and one for each
+  summary on it.
 
 **Automatic demodulation band: cached for each chart and channel.**
 `suggest_band` runs a full rFFT of the raw block and an `np.convolve`. The
