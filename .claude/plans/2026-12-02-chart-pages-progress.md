@@ -16,7 +16,8 @@ Branch: `feat/chart-pages` (not created yet), from `feat/plot-setup`.
 
 | Date | Decisions |
 |---|---|
-| 2026-12-02 | D1 to D9 (plan section 2). Open: Q1 default layout, Q2 summary settings, Q3 cards for each row |
+| 2026-12-02 | D1 to D9 (plan section 2) |
+| 2026-12-02 | D10 default layout one page 3 stacked 1:2:1; D11 cards in each channel's record unit; D12 card grid reflows to the measured width. Open: Q4 peak threshold and count |
 
 ## Measurements
 
