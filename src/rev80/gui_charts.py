@@ -37,6 +37,7 @@ from rev80 import _profile
 from rev80 import charts as rev80_charts
 from rev80 import envelope as rev80_env
 from rev80 import gui_pages
+from rev80 import gui_waterfall
 from rev80.util import UNIT_TO_SI, UI_Elements as ui, amplitude_scale
 
 log = logging.getLogger(__name__)
@@ -52,6 +53,8 @@ CARD_FIELD_W = 150
 # same 2.56 as AcquisitionSettings.samplerate = 2.56 x maxfreq: at 25600 Hz
 # raw, the protected band ends at 10 kHz.
 PROTECTED_BAND_RATIO = 2.56
+#: Chart types with a trend plot: the browse cursor and the burst lines.
+TREND_CHART_TYPES = ('trend', 'waterfall')
 
 
 def _c(key: str, alpha: int = 255) -> tuple:
@@ -139,6 +142,7 @@ class ChartsView:
         self._groups: dict[str, list] = {}
         self._excluded: dict[str, dict] = {}
         self._plot_axes: dict[str, list] = {}
+        self._waterfall = gui_waterfall.WaterfallView(self)
 
     @property
     def collector(self):
@@ -165,7 +169,8 @@ class ChartsView:
         return (id(self.collector), layout,
                 tuple(sorted(roles.items())), tuple(sorted(eus.items())),
                 tuple((ch, cfg.name_for(ch), cfg.role_for(ch)) for ch in channels),
-                records, self.host._band_suffix(), cfg.rotation_unit)
+                records, self.host._band_suffix(), cfg.rotation_unit,
+                cfg.cache_frames)   # the row pool of a waterfall
 
     def rebuild(self) -> None:
         """Build the page tabs again from the layout in effect.
@@ -191,6 +196,7 @@ class ChartsView:
         self._groups.clear()
         self._excluded.clear()
         self._plot_axes.clear()
+        self._waterfall.forget()
         self._watch.forget()
         roles, eus = self._channel_context()
         if dpg.does_item_exist(ui.MAIN_CHART_TAB_BAR):
@@ -277,7 +283,7 @@ class ChartsView:
     def _y_label(self, spec, view) -> str:
         """The y label for the series in `view` (unit, mode); no unit for None."""
         unit = f', {rev80_charts.unit_label(view)}' if view else ''
-        if spec.chart_type == 'trend':
+        if spec.chart_type in ('trend', 'waterfall'):
             return f'Overall{unit}{self.host._band_suffix()}'
         if spec.chart_type == 'envelope':
             return f'Envelope{unit}'
@@ -297,6 +303,9 @@ class ChartsView:
         if spec.chart_type == 'orbit':
             self._build_orbit_plot(spec, groups)
             self._build_series(spec, roles)
+            return
+        if spec.chart_type == 'waterfall':
+            self._waterfall.build(spec, groups, roles)
             return
         x_label = {
             'waveform': 'Time, ms', 'spectrum': 'Frequency, Hz', 'trend': 'Time, s',
@@ -611,6 +620,8 @@ class ChartsView:
                     self._draw_envelope(spec, snapshot)
             elif kind == 'orbit':
                 self._draw_orbit(spec, snapshot)
+            elif kind == 'waterfall':
+                self._waterfall.draw(spec, snapshot)
         self.update_cursors(snapshot)
 
     def _has_data(self, spec, ch) -> bool:
@@ -916,7 +927,7 @@ class ChartsView:
             sample = next((v for k, v in snapshot.frame.items() if isinstance(k, int)), None)
             rel_time = None if sample is None else float(sample.rel_time)
         for spec in self.layout.charts:
-            if spec.chart_type != 'trend':
+            if spec.chart_type not in TREND_CHART_TYPES:
                 continue
             for sub, (_, y) in enumerate(self._plot_axes.get(spec.chart_id, [])):
                 self._set_cursor(ui.chart_cursor(spec.chart_id, sub),
@@ -951,7 +962,7 @@ class ChartsView:
         """Vertical lines at the burst trigger times on every trend chart; [] removes them."""
         self._burst_times = list(rel_times)
         for spec in self.layout.charts:
-            if spec.chart_type != 'trend':
+            if spec.chart_type not in TREND_CHART_TYPES:
                 continue
             for sub, (_, y) in enumerate(self._plot_axes.get(spec.chart_id, [])):
                 tag = ui.chart_bursts(spec.chart_id, sub)
@@ -988,6 +999,8 @@ class ChartsView:
                     locked.append(x)
                 for y in ys:
                     dpg.fit_axis_data(y)
+            elif kind == 'waterfall':
+                self._waterfall.autoscale(spec)
             elif kind == 'trend':
                 locked += self._autoscale_trend(spec, xs)
                 if dpg.does_item_exist(axis['y2']):
@@ -1049,4 +1062,9 @@ class ChartsView:
                 tag = ui.chart_cursor(cid, sub)
                 if dpg.does_item_exist(tag):
                     dpg.configure_item(tag, show=False)
+            if spec.chart_type == 'waterfall':
+                for ch in self._series_channels(spec):
+                    self._waterfall._empty_rows(
+                        cid, ch, gui_waterfall.n_rows_for(self.collector.config.cache_frames))
+        self._waterfall.clear()
         self._env_auto_band.clear()

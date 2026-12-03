@@ -9,6 +9,39 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### feat/waterfall — R24: waterfall chart (2026-12-02)
+
+#### Added
+- **Waterfall chart** (`charts` type `waterfall`), a port of the plotly
+  waterfall of the AirProducts event report. One pane, in subplots 1:3:
+  a trend of the chart's channels on the time span of the frame cache; a
+  region-of-interest bar (a dearpygui drag rectangle; dearpygui has no
+  two-headed slider) that starts at the full cache and follows it; one
+  waterfall plot for each channel. Each row is a cached frame's record
+  spectrum at its frame time, filled down to the frame time in the plot
+  background, drawn latest first so that a row hides the rows behind it.
+- The y axis is the frame time from the stream start, the same time as
+  the trend, so a gap in the stream shows as a larger space.
+- An overload or degraded frame is a grey row with no fill. It does not
+  set the scale.
+- Each valid row is coloured by amplitude on a jet scale, 0 to the peak
+  of the region, in 12 levels (`waterfall.N_COLOUR_LEVELS`). A dearpygui
+  line series has one colour, so a row is one segment series
+  (`segments=True`) for each level; a segment takes the level of its
+  higher end.
+- Row scale: the largest amplitude of the region is 3 frame periods
+  high. A scale bar gives a round amplitude, because the crosshair y is a
+  time. A region of more than 64 frames shows every n-th frame.
+- `DataCollector.record_view_of_sample()` is public (it was private); the
+  waterfall uses it.
+- Draw time, simulated, no viewport, 2 channels, 1000 Hz at 2 Hz, with
+  the jet colours: 2.9 ms for 15 frames and 6.8 ms for 32 (the first draw:
+  7.0 and 15.6 ms, one transform for each frame). One colour for each row
+  took 2.0 and 4.2 ms. The series values are numpy arrays: `set_value`
+  reads the buffer, about 16 times faster than a list (1000 points: 3.6 µs
+  against 60 µs). A first jet version that searched each level and gave
+  lists took 17.5 ms for 32 frames. Not measured on a 4824A.
+
 ### feat/chart-pages — R33: pages of panes (2026-12-02)
 
 #### Changed — the channel sets the unit, not the chart

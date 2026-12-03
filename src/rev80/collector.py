@@ -1739,8 +1739,9 @@ class DataCollector:
         self._memo[key] = (sample, result)
         return result
 
-    def _record_view_of_sample(self, ch: int, sample: 'rev80.VibeSample') -> 'rev80.ChannelResult | None':
-        """The record view of a sample that is not in a snapshot (session reprocess)."""
+    def record_view_of_sample(self, ch: int, sample: 'rev80.VibeSample') -> 'rev80.ChannelResult | None':
+        """The record view of a sample that is not in a snapshot: no peaks, no
+        shaft speed, never averaged (session reprocess, waterfall rows)."""
         unit, mode = self.default_view_of(ch)
         if not self._reachable(ch, unit):
             return None
@@ -2394,7 +2395,7 @@ class DataCollector:
                         stored_orders_mv=orders, stored_orders_key=orders_key,
                     )
                     try:
-                        result = self._record_view_of_sample(ch, sample)
+                        result = self.record_view_of_sample(ch, sample)
                     except Exception as exc:
                         log.warning(f"reprocess_session_trend: skipped cap={key} ch={ch}: {exc}")
                         continue
@@ -2430,7 +2431,7 @@ class DataCollector:
                                 stored_orders_mv=orders, stored_orders_key=orders_key,
                             )
                             try:
-                                result = self._record_view_of_sample(ch, sample)
+                                result = self.record_view_of_sample(ch, sample)
                             except Exception as exc:
                                 log.warning(f"reprocess_session_trend: skipped burst={burst_id} fi={fi_str} ch={ch}: {exc}")
                                 continue

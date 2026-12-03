@@ -689,6 +689,20 @@ class UI_Elements:
         return f'CHART_{cid}_ENV_{part.upper()}'
 
     @staticmethod
+    def chart_wf(cid: str, part: str, ch: int | None = None, row: int | None = None) -> str:
+        """Waterfall chart widgets. With no channel: 'strip' (the ROI plot),
+        'sx', 'sy' (its axes), 'roi' (its drag rectangle), 'roi_lines' (the
+        ROI edges on the trend), 'info', 'full' (the reset button). With a
+        channel: 'plot', 'x', 'y', 'bar', 'bar_label', 'one_x'; with a
+        channel and a row: 'fill', 'line' (a flagged row), 'seg<n>' (jet level n)."""
+        tag = f'CHART_{cid}_WF_{part.upper()}'
+        if ch is not None:
+            tag += f'_CH{ch}'
+        if row is not None:
+            tag += f'_R{row}'
+        return tag
+
+    @staticmethod
     def card(cid: str, ch: int, part: str = '') -> str:
         """A result card of a summary pane, or one of its fields: 'title',
         'overall', 'scalars', 'one_x', 'avg', 'found' or 'peaks' (the table)."""

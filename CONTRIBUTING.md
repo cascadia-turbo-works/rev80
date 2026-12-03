@@ -194,9 +194,11 @@ doc/
 | `tach.py` | Tachometer edge detection and shaft-speed estimate: `TachSettings`, `TachResult` |
 | `peaks.py` | Spectral peak selection against a local noise floor |
 | `envelope.py` | Envelope (demodulation) spectrum and `suggest_band()` |
+| `waterfall.py` | Waterfall rows: the frames in a region of interest, the row scale, the scale-bar value. No dearpygui import |
 | `gui.py` | `GUI`: dearpygui layout, render loop, dialogs, file I/O, monitor card, session browser |
 | `gui_charts_tab.py` | `ChartsTab`: the Charts tab of the configuration dialog; edits a working copy of the layout, applied at Close |
 | `gui_charts.py` | `ChartsView`: one main-window tab for each page of `DataCollector.chart_layout()`, a pane in each frame, the renderers for each chart type, the summary pane (result cards in the record unit of each channel, reflowed to the pane width), the envelope band controls |
+| `gui_waterfall.py` | `WaterfallView`: the waterfall pane (a trend, a region-of-interest strip with a drag rectangle, one waterfall plot for each channel). Keeps the spectrum of each cached frame, so a new frame costs one transform for each channel |
 | `gui_pages.py` | Page grids: `split_heights()`, `columns_for()`, `build_grid()` (child-window rows, a stretch table for the columns), `fit_rows()`, `SizeWatch` (a size reported once it is still for 0.3 s). Sizes come from measured items, never from an estimate of free screen space |
 | `headless.py` | `rev80 headless` / `rev80-headless`: the interval datalogger with no GUI |
 | `monitor/session.py` | `MonitorSession` and the shared session factory: `session_from()`, `channel_snapshot_for()`, `sensor_snapshot_for()`, `pre_buffer_frames_for()`, `required_cache_frames()` |

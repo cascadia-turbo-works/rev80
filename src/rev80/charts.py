@@ -31,13 +31,14 @@ from rev80.util import integration_steps
 
 log = logging.getLogger(__name__)
 
-CHART_TYPES = ('waveform', 'trend', 'spectrum', 'envelope', 'orbit', 'summary')
+CHART_TYPES = ('waveform', 'trend', 'spectrum', 'envelope', 'orbit', 'waterfall', 'summary')
 CHART_TYPE_LABELS = {
     'waveform': 'Time waveform',
     'trend':    'Trend',
     'spectrum': 'Spectrum',
     'envelope': 'Envelope',
     'orbit':    'Orbit',
+    'waterfall': 'Waterfall',
     'summary':  'Summary',
 }
 #: Pane types with no axis. A summary card shows its channel in that
@@ -45,10 +46,15 @@ CHART_TYPE_LABELS = {
 UNITLESS_CHART_TYPES = frozenset({'summary'})
 #: Chart types that show the amplitude mode. A waveform and an orbit show
 #: the signal itself.
-MODE_CHART_TYPES = frozenset({'spectrum', 'trend', 'envelope'})
+MODE_CHART_TYPES = frozenset({'spectrum', 'trend', 'envelope', 'waterfall'})
 #: Chart types whose channels share an axis, and so the unit limit. An
-#: orbit has one channel on each axis.
-SHARED_AXIS_CHART_TYPES = frozenset({'waveform', 'trend', 'spectrum', 'envelope'})
+#: orbit has one channel on each axis. A waterfall has a trend of its
+#: channels on top (one y axis for each unit), and one waterfall plot for
+#: each channel.
+SHARED_AXIS_CHART_TYPES = frozenset({'waveform', 'trend', 'spectrum', 'envelope',
+                                     'waterfall'})
+#: Chart types that show two units on a second y axis only: no subplots option.
+SECOND_AXIS_ONLY_CHART_TYPES = frozenset({'waterfall'})
 #: The most integration or differentiation steps from the sensor EU.
 MAX_INTEGRATION_STEPS = 2
 #: The most units (unit and mode) on one chart: one for each y axis or subplot.

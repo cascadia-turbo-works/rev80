@@ -312,6 +312,32 @@ resize resets it. An empty frame says how to fill it.
 - **Orbit**: channel Y against channel X, from the same frame, each axis
   in the unit of its channel. In one unit, the axis scales are equal. In
   two units, the note above the plot says that the shape is not to scale.
+- **Waterfall**: the spectra of the frame cache, one row for each frame,
+  drawn at the frame time. The pane has three parts, top to bottom:
+  - A trend of the chart's channels, with the time axis set to the span
+    of the frame cache.
+  - A bar below the trend that selects the region of interest. Drag its
+    edges to set the start and the end; drag its middle to move it.
+    **Full window** selects the whole cache again. While the whole cache
+    is selected, the region follows the cache as frames arrive.
+  - One waterfall plot for each channel, in the channel's record unit and
+    mode. The y axis is the frame time in seconds, the same time as the
+    trend. The latest frame is at the top and at the back; each row hides
+    the rows behind it. Each row is coloured by amplitude on a jet scale
+    (dark blue, blue, cyan, yellow, red, dark red) from 0 to the peak of
+    the region, in 12 levels. A segment between two spectrum lines takes
+    the colour of its higher end.
+
+  The trend takes one quarter of the height, the waterfalls three
+  quarters. The largest amplitude in the region is three frame periods
+  high. The crosshair y value is a time, not an amplitude: read the
+  amplitude against the scale bar at the right (a round value, for
+  example "0.5 g 0-P; red 0.986": the bar, then the amplitude of the top
+  colour). An overload or degraded frame is a grey row with
+  no fill, and it does not set the scale. A region with more than 64
+  frames shows every n-th frame, and the latest frame always. The
+  vertical line is the shaft rate (1x) of the displayed frame. A
+  waterfall holds at most two units, one for each y axis of its trend.
 - **Summary**: one result card for each channel. A card shows its channel
   in the channel's record unit and mode, so channels with different units
   can be on one summary. Each card has the **Overall**, **Crest** and
@@ -366,7 +392,7 @@ is. The channel sets the unit (Channels tab). It has two sub-tabs.
 
 **Charts** has one card for each pane. The card backgrounds alternate, so
 each card is distinct. The header has the type (Time waveform, Spectrum,
-Trend, Envelope, Orbit or Summary), the **Name** (the plot title, and the name
+Trend, Envelope, Orbit, Waterfall or Summary), the **Name** (the plot title, and the name
 in the frame lists) and the remove button. The last pane cannot be
 removed. Below the header are three panes:
 
@@ -1415,7 +1441,7 @@ for each chart; a spectrum gets a summary pane beside it (preset
 version: 2
 charts:
 - chart_id: c1              # stable; do not change it
-  chart_type: spectrum      # waveform, spectrum, trend, envelope, orbit, summary
+  chart_type: spectrum      # waveform, spectrum, trend, envelope, orbit, waterfall, summary
   name: Spectrum
   channels: [0, 1]          # orbit: [x, y]
   unit: in/s                # '' for summary: each card uses its channel's unit

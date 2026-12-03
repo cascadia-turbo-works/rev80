@@ -841,3 +841,159 @@ def test_the_device_refresh_button_is_icon_wide(monkeypatch, tmp_path):
         assert dpg.get_item_configuration(ui.DEVSETUP_REFRESH)['width'] == icons.ICON_BUTTON_W
     finally:
         dpg.destroy_context()
+
+
+# ---------------------------------------------------------------------------
+# Waterfall chart: trend, region of interest, one waterfall for each channel
+# ---------------------------------------------------------------------------
+
+def _waterfall_view(view, monkeypatch, frames=5, channels=(0, 1)):
+    from rev80.gui_waterfall import n_rows_for
+    dc = _collector(frames=frames)
+    view.host.collector = dc
+    dc.chart_set = _layout(ChartSpec('w', 'waterfall', 'Waterfall', channels=channels))
+    view.rebuild()
+    monkeypatch.setattr(view, 'on_screen', lambda cid: True)
+    return dc, n_rows_for(dc.config.cache_frames)
+
+
+def _row(cid, ch, row):
+    """((xs, ys), fill) of a row: the points of its jet segments, or of its
+    grey line for a flagged row, in frequency order."""
+    from rev80.waterfall import N_COLOUR_LEVELS
+    points = {}
+    for level in range(N_COLOUR_LEVELS):
+        xs, ys = dpg.get_value(ui.chart_wf(cid, f'seg{level}', ch, row))[:2]
+        points.update(zip(xs, ys))
+    xs, ys = dpg.get_value(ui.chart_wf(cid, 'line', ch, row))[:2]
+    points.update(zip(xs, ys))
+    keys = sorted(points)
+    return ((keys, [points[x] for x in keys]),
+            dpg.get_value(ui.chart_wf(cid, 'fill', ch, row))[:3])
+
+
+def _segments(cid, ch, row, level):
+    return dpg.get_value(ui.chart_wf(cid, f'seg{level}', ch, row))[:2]
+
+
+def test_a_waterfall_has_a_trend_a_strip_and_a_plot_for_each_channel(view, monkeypatch):
+    _waterfall_view(view, monkeypatch)
+    assert dpg.does_item_exist(ui.chart_series('w', 0))       # the trend
+    assert dpg.does_item_exist(ui.chart_wf('w', 'roi'))
+    for ch in (0, 1):
+        assert dpg.does_item_exist(ui.chart_wf('w', 'plot', ch))
+
+
+def test_waterfall_rows_are_the_record_spectra_latest_at_the_back(view, monkeypatch):
+    """Row 0 (drawn first, at the back) is the latest frame. Each row is its
+    frame's record spectrum, at its frame time, all scaled by one k."""
+    dc, n_rows = _waterfall_view(view, monkeypatch)
+    snap = dc.snapshot()
+    view.render(snap)
+    frames = snap.frames
+    for ch in (0, 1):
+        spectra = [dc.record_view_of_sample(ch, f[ch]) for f in frames]
+        peak = max(float(np.max(r.spectrum)) for r in spectra)
+        k = 3.0 * 1.0 / peak                           # ROW_HEIGHT_PERIODS, 1 s frames
+        for row in range(len(frames)):
+            (xs, ys), (_, _, base) = _row('w', ch, row)
+            sample = frames[len(frames) - 1 - row][ch]
+            r = spectra[len(frames) - 1 - row]
+            assert list(xs) == pytest.approx(r.freq.tolist())
+            assert list(ys) == pytest.approx((sample.rel_time + k * r.spectrum).tolist())
+            assert list(base) == pytest.approx([sample.rel_time] * len(xs))
+        (xs, _), _ = _row('w', ch, len(frames))
+        assert list(xs) == []                          # an unused row is empty
+
+
+def test_a_flagged_frame_is_a_grey_row_with_no_fill(view, monkeypatch):
+    dc, _ = _waterfall_view(view, monkeypatch)
+    snap = dc.snapshot()
+    snap.frames[1][0].overflow = True                  # row 3 of 5
+    view.render(snap)
+    (xs, _), (fx, _, _) = _row('w', 0, 3)
+    assert len(xs) > 0 and list(fx) == []
+    assert len(dpg.get_value(ui.chart_wf('w', 'line', 0, 3))[0]) == len(xs)   # grey
+    assert all(list(_segments('w', 0, 3, lv)[0]) == [] for lv in range(12))
+    assert list(dpg.get_value(ui.chart_wf('w', 'line', 0, 2))[0]) == []     # jet
+    assert '1 overload or degraded' in dpg.get_value(ui.chart_wf('w', 'info'))
+
+
+def test_the_roi_selects_rows_and_full_window_follows_the_cache(view, monkeypatch):
+    dc, _ = _waterfall_view(view, monkeypatch)
+    view.render(dc.snapshot())
+    assert dpg.get_value(ui.chart_wf('w', 'roi'))[::2] == [0.0, 4.0]
+    dpg.set_value(ui.chart_wf('w', 'roi'), [0.5, 0.0, 2.5, 1.0])
+    view._waterfall._on_roi_drag('w')
+    view.render(dc.snapshot())
+    (xs, _), _ = _row('w', 0, 1)
+    assert len(xs) > 0
+    (xs, _), _ = _row('w', 0, 2)
+    assert list(xs) == []                              # frames 1 and 2 only
+    assert dpg.get_value(ui.chart_wf('w', 'roi_lines'))[0] == [0.5, 2.5]
+    view._waterfall.reset_roi('w')
+    view.render(dc.snapshot())
+    assert view._waterfall.roi['w'] is None
+    (xs, _), _ = _row('w', 0, 4)
+    assert len(xs) > 0
+
+
+def test_a_cached_frame_is_transformed_once(view, monkeypatch):
+    dc, _ = _waterfall_view(view, monkeypatch, channels=(0,))
+    calls = []
+    real = dc.record_view_of_sample
+    monkeypatch.setattr(dc, 'record_view_of_sample',
+                        lambda ch, s: calls.append(ch) or real(ch, s))
+    view.render(dc.snapshot())
+    assert len(calls) == 5
+    view.render(dc.snapshot())
+    assert len(calls) == 5
+
+
+def test_a_settings_change_transforms_the_cached_frames_again(view, monkeypatch):
+    dc, _ = _waterfall_view(view, monkeypatch, channels=(0,))
+    view.render(dc.snapshot())
+    before = _row('w', 0, 0)[0][0]
+    dc.config.maxfreq = 500.0
+    view.render(dc.snapshot())
+    assert max(_row('w', 0, 0)[0][0]) < max(before)
+
+
+def test_the_scale_bar_reads_a_round_value_in_the_record_unit(view, monkeypatch):
+    dc, _ = _waterfall_view(view, monkeypatch)
+    view.render(dc.snapshot())
+    label = dpg.get_item_label(ui.chart_wf('w', 'bar_label', 0))
+    assert label.split(';')[0].endswith(' g 0-P')
+    xs, ys = dpg.get_value(ui.chart_wf('w', 'bar', 0))[:2]
+    amp = float(label.split()[0])
+    k = 3.0 / max(float(np.max(dc.record_view_of_sample(0, f[0]).spectrum))
+                  for f in dc.snapshot().frames)
+    assert ys[1] - ys[0] == pytest.approx(k * amp)
+
+
+def test_clear_empties_the_waterfall(view, monkeypatch):
+    dc, _ = _waterfall_view(view, monkeypatch)
+    view.render(dc.snapshot())
+    view.clear()
+    (xs, _), _ = _row('w', 0, 0)
+    assert list(xs) == []
+
+
+def test_a_waterfall_row_is_coloured_by_amplitude_on_a_jet_scale(view, monkeypatch):
+    """Each segment is in the level of its larger end, 0 to the region peak:
+    the tone at the peak is the top level (red), the noise floor level 0."""
+    from rev80 import waterfall as wf
+    dc, _ = _waterfall_view(view, monkeypatch, channels=(0,))
+    snap = dc.snapshot()
+    view.render(snap)
+    frames = snap.frames
+    peak = max(float(np.max(dc.record_view_of_sample(0, f[0]).spectrum)) for f in frames)
+    r = dc.record_view_of_sample(0, frames[-1][0])           # row 0
+    levels = wf.segment_levels(r.spectrum, peak)
+    for level in range(wf.N_COLOUR_LEVELS):
+        xs, _ = _segments('w', 0, 0, level)
+        assert len(xs) == 2 * int(np.sum(levels == level))
+    i_tone = int(np.argmax(r.spectrum))
+    top = max(levels[max(0, i_tone - 1)], levels[min(len(levels) - 1, i_tone)])
+    assert top >= wf.N_COLOUR_LEVELS - 1 - 1                 # the tone is red
+    assert np.sum(levels == 0) > len(levels) // 2           # the floor is dark blue

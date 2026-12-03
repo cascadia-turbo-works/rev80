@@ -196,6 +196,15 @@ def test_a_summary_or_an_orbit_has_no_unit_limit(chart_type):
     assert charts.unit_groups(three, _MIX_ROLES, _MIX_EUS, _MIX_VIEWS)[1] == {}
 
 
+def test_a_waterfall_has_the_unit_limit_of_its_trend_and_shows_the_mode():
+    """The trend on top of a waterfall has one y axis for each unit."""
+    spec = _spec(chart_type='waterfall', channels=(0, 1))
+    ok, why = charts.channel_selectable(spec, 2, _MIX_ROLES, _MIX_EUS, _MIX_VIEWS)
+    assert not ok and 'third unit' in why
+    assert charts.series_view('waterfall', 'g', ('in/s', 'RMS')) == ('in/s', 'RMS')
+    assert 'waterfall' in charts.SECOND_AXIS_ONLY_CHART_TYPES
+
+
 def test_an_orbit_in_two_units_is_drawn_with_a_warning():
     orbit = _spec(chart_type='orbit', channels=(0, 1))
     assert charts.problems(orbit, _MIX_ROLES, _MIX_EUS, _MIX_VIEWS) == [
@@ -383,14 +392,14 @@ def _views(record=_record, chans=(0, 1, 2, 3)):
     return {ch: record(ch) for ch in chans}
 
 
-@pytest.mark.parametrize('chart_type', ['spectrum', 'waveform', 'envelope', 'orbit'])
+@pytest.mark.parametrize('chart_type', ['spectrum', 'waveform', 'envelope', 'orbit', 'waterfall'])
 def test_a_new_chart_takes_the_vibration_channels_that_it_can_show(chart_type):
     """ch3 has no sensor: mV, a third unit beside in/s RMS and g 0-P. On an
     envelope ch0 and ch1 are g RMS and g 0-P: a mode is part of the unit."""
     cs = charts.default_layout([0, 1, 3])
     spec = charts.new_chart(cs, chart_type, _ROLES, _EUS, _views())
     expect = {'spectrum': (0, 1), 'waveform': (0, 1), 'envelope': (0, 1),
-              'orbit': (0, 1)}[chart_type]
+              'orbit': (0, 1), 'waterfall': (0, 1)}[chart_type]
     assert spec.channels == expect
     assert spec.chart_id not in {'c1', 'c2'}
     assert 2 not in spec.channels                     # never a tachometer

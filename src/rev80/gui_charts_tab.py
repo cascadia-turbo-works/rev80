@@ -596,9 +596,12 @@ class ChartsTab:
 
     def _build_options(self, spec) -> None:
         cid = spec.chart_id
-        if spec.chart_type in rev80_charts.SHARED_AXIS_CHART_TYPES:
+        if (spec.chart_type in rev80_charts.SHARED_AXIS_CHART_TYPES
+                and spec.chart_type not in rev80_charts.SECOND_AXIS_ONLY_CHART_TYPES):
             self._build_unit_axes(spec)
-        if spec.chart_type == 'trend':
+        if spec.chart_type == 'waterfall':
+            dpg.add_text("Region: drag the bar below the trend", color=_c('MUTED'))
+        elif spec.chart_type == 'trend':
             tachs = self._tach_channels()
             dpg.add_checkbox(label="Shaft speed", default_value=spec.show_rpm,
                              tag=ui.charts_row(cid, 'rpm'), enabled=bool(tachs) or spec.show_rpm,
