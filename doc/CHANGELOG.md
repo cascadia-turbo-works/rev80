@@ -42,6 +42,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   against 60 µs). A first jet version that searched each level and gave
   lists took 17.5 ms for 32 frames. Not measured on a 4824A.
 
+#### Changed
+- R24 is done. The phase-relationship and polar charts are dropped
+  (owner decision). XY (R70) and the waterfall are the multi-channel
+  charts.
+
 ### feat/chart-pages — R33: pages of panes (2026-12-02)
 
 #### Changed — the channel sets the unit, not the chart
