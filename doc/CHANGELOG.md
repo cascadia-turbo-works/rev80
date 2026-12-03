@@ -9,6 +9,34 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### feat/rpm-trend-quality — R77: trend every shaft-speed reading (2026-12-02)
+
+#### Changed
+- The RPM trend records every reading at or above the slowest measurable
+  shaft, whatever its quality. Before, an `unsteady` or `inconsistent`
+  reading had an RPM but no trend point, so a startup, a coastdown or a
+  load step left the trend empty. Test ramp, 1200 to 2100 RPM over three
+  2 s frames: 0 points before, 3 points after, each `unsteady`.
+- The speed gate, the reference latch, the baselines and the alarms do not
+  change: they use `ok` readings only, and the gate still fails closed.
+- The trend chart draws one line through all points. A flagged point also
+  has an open circle and a vertical bar from the 10th to the 90th
+  percentile of the speed of each whole revolution in the frame
+  (`TachResult.rpm_spread`). One legend entry hides both.
+- `DataCollector.get_rpm_trend()` returns an `RpmTrend` (`rel_times`,
+  `rpm`, `rpm_p10`, `rpm_p90`, `quality`) for each channel, not a pair.
+
+#### Fixed
+- README "Reading quality" said that a flagged reading goes to the speed
+  gate. It does not.
+
+#### File format
+- Measurement files (version 6, not yet released) store
+  `/tach_trend/{ch}/rpm_p10`, `rpm_p90` and `quality`. A version-6 file
+  without them reads as all `ok`, with no range: such a file held only
+  `ok` readings. Session files do not change: their speed trend is rebuilt
+  from the stored edge times.
+
 ### feat/waterfall — R24: waterfall chart (2026-12-02)
 
 #### Added

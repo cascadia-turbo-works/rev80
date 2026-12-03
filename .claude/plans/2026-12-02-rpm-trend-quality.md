@@ -1,9 +1,9 @@
 # Trend every shaft-speed reading, with its quality flag (R77) — plan draft
 
-Status: plan only, 2026-12-02. Not started. Two decisions are open for the
-owner (section "Decisions"). Branch for the work: `feat/rpm-trend-quality`
-from `feat/plot-setup` (measurement file version 6 and `gui_charts.py` exist
-only there).
+Status: implemented 2026-12-02 on branch `plan/r77-rpm-trend-quality`; CHANGELOG and PROGRESS name it `feat/rpm-trend-quality` (rename before merge)
+(worktree `r77-plan`, from `feat/plot-setup`). D1 and D2 decided by the
+owner (below). Not verified on hardware. GUI not seen on screen (no
+viewport from an automated session).
 
 ## The problem
 
@@ -125,24 +125,29 @@ rebuild; the new trend tests must fail.
 - Offer a `vibration-engineer` review before close (gate rule and the
   meaning of an `'inconsistent'` point).
 
-## Decisions (owner)
+## Decisions (owner, 2026-12-02)
 
-**D1. A version-6 file without `/tach_trend/{ch}/quality`.** Version 6 is
-unreleased, but files saved on this branch exist.
-- **Recommended:** read it as all `'ok'`. This is true, not a guess: before
-  R77 only `'ok'` readings went to the trend. One line, with that comment.
-- Alternative: raise `FileVersionError`. Stricter, but the owner's own test
-  files stop opening.
+**D1. A version-6 file without `/tach_trend/{ch}/quality`.** Read it as all
+`'ok'`, with no spread (NaN). True, not a guess: before R77 only `'ok'`
+readings went to the trend.
 
-**D2. How a flagged point shows.**
-- **Recommended:** one continuous line through all points; a marker on each
-  flagged point, a different marker for each flag: `'unsteady'` = hollow
-  circle (expected on a ramp), `'inconsistent'` = cross in the alarm
-  colour (a sensor problem: a missing or extra edge).
-- Alternative: `'unsteady'` points on the line, but `'inconsistent'` points
-  as markers only, off the line. An inconsistent RPM can be wrong, and a
-  line through it draws a false spike. Choose this if a spike is worse than
-  a gap.
+**D2. How a flagged point shows.** The line stays continuous through every
+reading at or above the slowest measurable speed (`slowest_rpm_for` of the
+acquisition period), whatever the flag. A flagged (`'unsteady'` or
+`'inconsistent'`) point also gets an open circle and a vertical error bar
+from the 10th to the 90th percentile of the speed in the frame.
+
+Implementation of D2:
+- `TachResult.rpm_spread`: percentiles of 60 / (time of each whole
+  revolution), consecutive revolutions overlapping. Whole revolutions, so
+  the line spacing of a multi-ppr encoder does not widen the bar.
+- dearpygui 2.0.0 `add_error_series` (vertical by default) and
+  `add_scatter_series`, one theme: `mvPlotMarker_Circle`, transparent
+  `MarkerFill`, yellow outline and bar. Both series have one label, so one
+  legend entry hides both.
+- `_draw_rpm` checks only the line series exists, then sets the three
+  (render-path rule: one item lookup, not one for each series).
+- Stored as `/tach_trend/{ch}/rpm_p10` and `rpm_p90` beside `quality`.
 
 ## Not in scope
 

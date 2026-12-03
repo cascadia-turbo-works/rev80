@@ -192,8 +192,12 @@ pipeline", and README.md, "Tachometer".
 - **`rpm` is `None`, never `0.0`,** when there is no reading. "No signal" and
   "stopped" are different facts.
 - **Only a usable reading** (`TachResult.is_usable`, quality `'ok'`) goes to
-  the speed gate and the RPM trend. `'inconsistent'` and `'unsteady'`
-  readings have an `rpm` but must not reach a trend, baseline or alarm.
+  the speed gate, a baseline or an alarm. `'inconsistent'` and `'unsteady'`
+  readings have an `rpm`; **the RPM trend gets every reading** at or above
+  `slowest_rpm_for()` (`DataCollector.trends_reading`), with its quality
+  and its 10-90 % speed range (`TachResult.rpm_spread`). A startup or a
+  coastdown is `'unsteady'`. The chart marks a flagged point; it is never
+  a gate input.
 - **The gate is `MIN_REVS` = 2.0 whole revolutions** (`min_edges_for(ppr)`),
   not a fixed edge count. Nine edges of a 6 ppr encoder are 1.33 turns and
   give no reading. "E14.4. One pulse per revolution and `MIN_REVS`".

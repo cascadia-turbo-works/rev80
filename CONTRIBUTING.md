@@ -431,8 +431,8 @@ in the vibration path gives a plausible wrong result, not an error. Thus:
 - The speed gate is evaluated in `DataCollector.speed_ok()` and applied only
   in `monitor.anomaly.valid_results()`. It fails closed when there is no
   reading or the reading is not `TachResult.is_usable` (quality
-  'inconsistent' or 'unsteady'). The RPM trend also records only a usable
-  reading (E14.6, E20).
+  'inconsistent' or 'unsteady'). The RPM trend records every reading, with
+  its quality (E14.6, E20).
 - The Tachometer tab owns the role. The Channels tab shows a claimed channel
   as read-only and locks its Enable checkbox, because `tach_channels`
   filters by `enabled_channels`.
@@ -1744,8 +1744,20 @@ count.
 
 An 'inconsistent' or 'unsteady' reading keeps its `rpm`, but
 `TachResult.is_usable` is False. The speed gate
-(`DataCollector.current_rpm(usable_only=True)`) and the RPM trend use only a
-usable reading, so the gate fails closed on such a frame. The frame is still shown and stored.
+(`DataCollector.current_rpm(usable_only=True)`) uses only a usable reading,
+so the gate fails closed on such a frame. The frame is still shown and
+stored.
+
+The RPM trend records every reading at or above `slowest_rpm_for()`, with
+its quality. A startup, a coastdown or a load step is 'unsteady' by
+definition, and a trend of usable readings only was empty for exactly those
+events. A flagged point carries `TachResult.rpm_spread`: the 10th and 90th
+percentile of the speed of each whole revolution in the frame. Percentiles,
+not the extremes, so one wrong edge does not set the range; whole
+revolutions, so the line spacing of an encoder does not widen it. The trend
+chart draws one line through all points, and an open circle with a 10-90 %
+bar on a flagged point. Below `slowest_rpm_for()` a frame has enough edges
+only at some start phases, so such a reading is not trended.
 
 **`SPEED_DRIFT_MAX_PCT = 1.0`.** Above a 1.0 % speed change inside one
 block, the quality is 'unsteady'. Bearing analysis needs steady state. The

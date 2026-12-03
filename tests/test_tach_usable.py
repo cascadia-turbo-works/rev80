@@ -1,9 +1,10 @@
-"""An unusable tach reading counts as no reading.
+"""An unusable tach reading counts as no reading for the speed gate.
 
-'inconsistent' and 'unsteady' readings have an rpm, but the rpm is not
-trustworthy. The speed gate must fail closed on them, as on a missing reading,
-and the RPM trend must not record them. The frame is still displayed and
-stored, and ChannelResult.rpm still shows the value.
+'inconsistent' and 'unsteady' readings have an rpm, but the spectrum of the
+frame is not comparable. The speed gate must fail closed on them, as on a
+missing reading. The RPM trend records them with their quality, so that a
+startup or a coastdown shows. The frame is still displayed and stored, and
+ChannelResult.rpm still shows the value.
 """
 
 import dataclasses
@@ -71,14 +72,48 @@ def test_good_reading_passes_the_gate_and_is_trended():
 
 @pytest.mark.parametrize('quality',
                          [tach.QUALITY_UNSTEADY, tach.QUALITY_INCONSISTENT])
-def test_unusable_reading_fails_the_gate_and_is_not_trended(quality):
+def test_unusable_reading_fails_the_gate_and_is_trended_with_its_flag(quality):
     dc = _streaming_collector()
     _feed(dc, quality=quality)
     res = tick(dc)[0]
     assert res.speed_ok is False, 'an unusable reading must fail closed'
-    assert dc.tach_trend[1]['rpm'].size == 0, 'no RPM trend point'
+    trend = dc.get_rpm_trend()[1]
+    assert trend.rpm == [pytest.approx(RPM, rel=3e-3)]
+    assert trend.quality == [quality]
+    assert trend.rpm_p10[0] <= trend.rpm_p90[0]
     # The frame is still displayed with its rpm.
     assert res.rpm == pytest.approx(RPM, rel=3e-3)
+
+
+def test_good_reading_is_trended_as_ok():
+    dc = _streaming_collector()
+    _feed(dc)
+    tick(dc)
+    assert dc.get_rpm_trend()[1].quality == [tach.QUALITY_OK]
+
+
+def test_a_reading_below_the_slowest_speed_is_not_trended():
+    """Below slowest_rpm_for() a frame has enough edges only at some phases."""
+    dc = _streaming_collector()
+    floor = tach.slowest_rpm_for(dc.config.acquisition_period, 1)
+    frame = _feed(dc, quality=tach.QUALITY_UNSTEADY)
+    frame[1].tach = dataclasses.replace(frame[1].tach, rpm=0.9 * floor)
+    tick(dc)
+    assert dc.get_rpm_trend()[1].rpm == []
+
+
+def test_trend_arrays_are_trimmed_together():
+    dc = _streaming_collector()
+    dc.config.trend_max_points = 3
+    for i in range(5):
+        q = tach.QUALITY_UNSTEADY if i % 2 else tach.QUALITY_OK
+        dc._update_tach_trend(1, float(i), 1800.0 + i, q, (1790.0 + i, 1810.0 + i))
+    trend = dc.get_rpm_trend()[1]
+    assert trend.rel_times == [2.0, 3.0, 4.0]
+    assert trend.rpm == [1802.0, 1803.0, 1804.0]
+    assert trend.rpm_p10 == [1792.0, 1793.0, 1794.0]
+    assert trend.rpm_p90 == [1812.0, 1813.0, 1814.0]
+    assert trend.quality == ['ok', 'unsteady', 'ok']
 
 
 def test_unusable_reading_does_not_latch_the_reference():
