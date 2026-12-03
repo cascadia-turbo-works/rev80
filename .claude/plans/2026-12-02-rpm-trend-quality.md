@@ -2,7 +2,7 @@
 
 Status: implemented 2026-12-02 on branch `plan/r77-rpm-trend-quality`; CHANGELOG and PROGRESS name it `feat/rpm-trend-quality` (rename before merge)
 (worktree `r77-plan`, from `feat/plot-setup`). D1 and D2 decided by the
-owner (below). Not verified on hardware. GUI not seen on screen (no
+owner (below). Open until the owner tests it live. Not verified on hardware. GUI not seen on screen (no
 viewport from an automated session).
 
 ## The problem
