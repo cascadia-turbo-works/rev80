@@ -153,6 +153,7 @@ scripts/
   render_docs.sh           Renders the four published docs to doc/*.pdf
   profile-pipeline         Per-stage timing sweep; see section 7
   validate-streaming-capacity  Continuous-streaming stress test on hardware
+  settling-probe           Overall of the first frames after a start, on hardware (R47)
   advanced_plots.py        Cell-by-cell exploration of an .h5 file
   runtimes.ipynb           Notebook of run-time measurements
 examples/                  Stand-alone vendor and exploration scripts; not part of the package
@@ -590,7 +591,7 @@ logged and skipped, and the other entries are kept. The keys are those of
 | `samplerate` | `float`, achieved raw rate in Hz |
 | `unit` | Always `'mV'` |
 | `status`, `overflow`, `degraded` | Validity of the block |
-| `timestamp` (property), `rel_time` | ISO time; seconds from stream start |
+| `timestamp` (property), `rel_time` | ISO time; seconds from the first frame of the stream (0 for that frame) |
 | `overall_ampl_by_integration_order` | `(5,)` mV RMS for orders -2 to +2, set by processing |
 | `filtered_mv`, `decimated_mv`, `psd_mv`, `freq_hz` | Caches, each keyed to the config that made it |
 | `tach` | `TachResult` on a tachometer channel, else `None` |

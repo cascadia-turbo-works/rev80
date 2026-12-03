@@ -326,6 +326,67 @@ class TestStreamingCallbackAccumulator:
         assert len(received) == 0
 
 
+class _FakeClock:
+    """A settable time.monotonic() for the stream's time base."""
+    def __init__(self, now: float):
+        self.now = now
+
+    def monotonic(self) -> float:
+        return self.now
+
+
+class TestStreamTimeBase:
+    """rel_time is 0 for the first block that the stream sends.
+
+    Before, rel_time counted from start(): the first frame got the start
+    latency plus one block period.
+    """
+
+    def _stream_at(self, monkeypatch, start_s: float):
+        clock = _FakeClock(start_s)
+        monkeypatch.setattr(pico_module, 'time', clock)
+        stream, received = _make_stream(_make_config(blocksize=64), monkeypatch=monkeypatch)
+        stream._reset_stream_state()
+        stream._time_zero = None          # as start() does
+        raw_bs = 64 * stream._effective_osr
+        stream._driver_buffers[0] = np.zeros(max(raw_bs, _DRIVER_BUFFER_SAMPLES), dtype=np.int16)
+        return clock, stream, received, raw_bs
+
+    def test_first_block_has_rel_time_zero(self, monkeypatch):
+        clock, stream, received, raw_bs = self._stream_at(monkeypatch, 100.0)
+
+        clock.now = 101.3                 # start latency plus one block
+        stream._streaming_callback(0, raw_bs, 0, 0, 0, 0, 0, None)
+        clock.now = 102.5
+        stream._streaming_callback(0, raw_bs, 0, 0, 0, 0, 0, None)
+
+        assert [r['rel_time'] for r in received] == [0.0, pytest.approx(1.2)]
+
+    def test_partial_callback_does_not_set_time_zero(self, monkeypatch):
+        """Time zero is the arrival of the first whole block, not of the first chunk."""
+        clock, stream, received, raw_bs = self._stream_at(monkeypatch, 100.0)
+
+        clock.now = 100.4
+        stream._streaming_callback(0, raw_bs // 2, 0, 0, 0, 0, 0, None)
+        clock.now = 101.0
+        stream._streaming_callback(0, raw_bs - raw_bs // 2, raw_bs // 2, 0, 0, 0, 0, None)
+
+        assert [r['rel_time'] for r in received] == [0.0]
+
+    def test_recovery_keeps_the_time_base(self, monkeypatch):
+        """A device gap shows as a jump in rel_time; it does not start again at 0."""
+        clock, stream, received, raw_bs = self._stream_at(monkeypatch, 100.0)
+        clock.now = 101.0
+        stream._streaming_callback(0, raw_bs, 0, 0, 0, 0, 0, None)
+
+        clock.now = 109.0
+        stream._reset_stream_state()      # as _try_recover() does
+        clock.now = 110.0
+        stream._streaming_callback(0, raw_bs, 0, 0, 0, 0, 0, None)
+
+        assert [r['rel_time'] for r in received] == [0.0, pytest.approx(9.0)]
+
+
 # ---------------------------------------------------------------------------
 # PicoScopeStream — streaming-rate degradation watchdog
 #

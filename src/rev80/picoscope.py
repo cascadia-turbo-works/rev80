@@ -400,7 +400,10 @@ class PicoScopeStream:
         self._accumulator   = np.zeros((config.raw_blocksize * self._effective_osr * 2, N),
                                        dtype=np.float64)
         self._acc_ptr       = 0
-        self._stream_start  = 0.0
+        # rel_time of each block counts from the arrival of the first block
+        # of the stream: that block has rel_time 0. Set by the first block
+        # after start(); a recovery keeps it, so a gap shows as a jump.
+        self._time_zero: float | None = None
 
         # Achieved raw rate after decimation, reported downstream (DataCollector,
         # VibeSample, HDF5). Set from the driver readback in _start_streaming.
@@ -464,7 +467,7 @@ class PicoScopeStream:
 
         self._reset_stream_state()
         self._overflow_warned = set()   # reset per-channel overflow inhibit on each stream start
-        self._stream_start = time.monotonic()
+        self._time_zero = None
         self._poll_status_logged = set()
 
         self._stop_event.clear()
@@ -898,7 +901,9 @@ class PicoScopeStream:
             with _profile.timed(_profile.USB_ANTIALIAS):
                 block = antialias_decimate(raw_block, self._effective_osr)
 
-            rel_time = self._last_data_time - self._stream_start
+            if self._time_zero is None:
+                self._time_zero = self._last_data_time
+            rel_time = self._last_data_time - self._time_zero
             # Consume the latch: it covers every callback that contributed to
             # this block, not just the one that happened to complete it.
             block_overflow = self._overflow_latch
