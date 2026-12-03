@@ -2372,6 +2372,60 @@ double the memory of the raw frames. Caching the FIR kernel, the filter
 state and the window: not done; the 2-D path calls each once for each
 chunk.
 
+### E23. Waterfall draw budget
+
+**Decision.** A waterfall pane draws in at most a quarter of the frame
+period (`waterfall.DRAW_BUDGET_FRACTION`). Its region of interest holds at
+most the frames that fit: the budget over the measured draw time of one
+row of one channel, times the channels (`max_roi_frames`). The row cost is
+measured on each draw, less the time of new spectra, and averaged
+(`WaterfallView._measure`). Before the first draw it is
+`SEED_ROW_COST_S` = 2.5 ms, above the worst measured. A new limit replaces
+the one in use only when it differs by more than 20 %, and it grows at
+most 1.5 times in one draw. With no region set, the pane shows the latest
+frames up to the limit, and they follow the cache.
+
+**Why.** The draw runs on the render thread. A slow draw holds the whole
+GUI: on a 1200-frame file, 8 channels of 2001 bins, the first draw took
+3.3 s and each later draw 1.1 s. With a large cache while streaming, the
+render loop falls behind the data. A quarter of the period leaves the rest
+of the frame for the other panes and for input.
+
+**Where the time goes.** dearpygui finds an item by a search of its item
+tree, so each `set_value` and `does_item_exist` costs time in proportion
+to the item count. A row is 14 series (fill, grey line, 12 colour levels).
+The rows now get no `does_item_exist`: one check for each channel plot.
+Rows that are already empty are not set again. cProfile, same file,
+i7-1260P, no viewport, 2026-12-02:
+
+| Item | 8 channels | 2 channels |
+|---|---|---|
+| Waterfall series (64-row pool) | 7168 | 1792 |
+| One `set_value` | 110 µs | 10 µs |
+| `does_item_exist`, share of the draw before the change | 0.87 s of 1.19 s | - |
+| Steady row cost, one row of one channel | 1.6 ms | 0.5 ms |
+| One new spectrum (record view), one channel | about 4 ms | about 4 ms |
+
+**Measured limit** (1 s frames, 250 ms budget, the same file):
+
+| Channels | Limit, frames | Steady draw |
+|---|---|---|
+| 8 | 15 | 190 to 225 ms |
+| 4 | 55 | 185 ms |
+| 2 | 64 (the row pool) | 62 ms |
+| 1 | 64 (the row pool) | 27 ms |
+
+The first draw of a file also computes the spectrum of each row in the
+region: 0.6 s for 12 frames of 8 channels. Without the growth limit, a
+jump from 25 to 64 frames on 4 channels took 1.0 s in one draw. Each new
+frame while streaming costs one spectrum for each channel; that time is
+not in the row cost.
+
+**Rejected alternatives.** Integer item IDs in place of tags: the same
+cost (120 µs against 110 µs), because the tree search remains. A fixed
+row cost: the cost changes by a factor of 3 with the channel count, and
+with the PC.
+
 ---
 
 ## 6. Testing

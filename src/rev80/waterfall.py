@@ -28,6 +28,21 @@ ROW_HEIGHT_PERIODS = 3.0
 #: The most rows that one waterfall draws. A larger ROI shows every n-th
 #: frame. The dearpygui series are made once at build, two for each row.
 MAX_ROWS = 64
+#: A waterfall pane must draw in this fraction of the frame period, or the
+#: render loop falls behind the stream. The ROI is limited to the frames
+#: that fit (`max_roi_frames`).
+DRAW_BUDGET_FRACTION = 0.25
+#: Draw time of one row of one channel before the first measurement. The
+#: worst measured is 1.6 ms, 8 channels of 2001 bins (CONTRIBUTING E23).
+SEED_ROW_COST_S = 2.5e-3
+#: A new measured limit replaces the limit in use only when it differs by
+#: more than this fraction, so a followed ROI does not change its width on
+#: each frame.
+LIMIT_HYSTERESIS = 0.2
+#: The limit grows at most by this factor in one draw. Each new frame in
+#: the ROI needs its spectrum, about 4 ms for each channel at 2001 bins: a
+#: jump from 25 to 64 frames on 4 channels blocked one draw for 1 s.
+LIMIT_MAX_GROWTH = 1.5
 
 
 @dataclass(frozen=True)
@@ -81,6 +96,57 @@ def roi_of_drag(value: Sequence[float], window: tuple[float, float] | None,
     if roi[0] <= window[0] + tolerance * span and roi[1] >= window[1] - tolerance * span:
         return None
     return roi
+
+
+def max_roi_frames(period_s: float, row_cost_s: float, n_channels: int,
+                   n_rows: int) -> int:
+    """The most frames in the ROI: the rows of all channels that draw in the budget.
+
+    `row_cost_s` is the draw time of one row of one channel. At least 1,
+    at most `n_rows` (the row pool).
+    """
+    n_rows = max(1, int(n_rows))
+    if not (period_s > 0.0 and row_cost_s > 0.0) or not math.isfinite(row_cost_s):
+        return n_rows
+    budget = DRAW_BUDGET_FRACTION * period_s
+    n = math.floor(budget / (row_cost_s * max(1, int(n_channels))))
+    return max(1, min(n, n_rows))
+
+
+def next_limit(current: int | None, measured: int) -> int:
+    """The limit to use: `measured`, unless it is within `LIMIT_HYSTERESIS` of `current`.
+
+    A larger limit grows at most by `LIMIT_MAX_GROWTH` from `current`.
+    """
+    if current is None:
+        return measured
+    if abs(measured - current) <= LIMIT_HYSTERESIS * current:
+        return current
+    return min(measured, max(current + 1, math.floor(LIMIT_MAX_GROWTH * current)))
+
+
+def limit_roi(times: Sequence[float], roi: tuple[float, float] | None, max_frames: int,
+              keep: str = 'hi') -> tuple[float, float] | None:
+    """`roi` with at most `max_frames` frames of `times` in it.
+
+    `times`: the frame times of the cache, ascending (NaN for no data).
+    `keep` is the edge that stays: 'hi' (the user moved the start) or 'lo'
+    (the user moved the end). `roi` None is the whole cache: it gives None
+    when the cache fits, else the latest `max_frames` frames.
+    """
+    finite = [float(t) for t in times if math.isfinite(t)]
+    max_frames = max(1, int(max_frames))
+    if roi is None:
+        if len(finite) <= max_frames:
+            return None
+        return finite[-max_frames], finite[-1]
+    lo, hi = roi
+    inside = [t for t in finite if lo <= t <= hi]
+    if len(inside) <= max_frames:
+        return roi
+    if keep == 'lo':
+        return lo, inside[max_frames - 1]
+    return inside[-max_frames], hi
 
 
 def select_rows(frames: Iterable[tuple[float, bool]], roi: tuple[float, float] | None,

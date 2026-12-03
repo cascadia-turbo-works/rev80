@@ -318,8 +318,13 @@ resize resets it. An empty frame says how to fill it.
     of the frame cache.
   - A bar below the trend that selects the region of interest. Drag its
     edges to set the start and the end; drag its middle to move it.
-    **Full window** selects the whole cache again. While the whole cache
-    is selected, the region follows the cache as frames arrive.
+    **Latest frames** selects the latest frames again, and the region
+    then follows the cache as frames arrive. A region holds at most the
+    frames that draw in a quarter of the frame period, so the screen
+    keeps up with the data. Rev80 measures the draw time while it runs:
+    the limit depends on the channels, the bins and the PC. The note
+    above the trend shows the limit. When a drag makes the region too
+    long, the edge that you did not drag stays and the other edge moves.
   - One waterfall plot for each channel, in the channel's record unit and
     mode. The y axis is the frame time in seconds, the same time as the
     trend. The latest frame is at the top and at the back; each row hides
@@ -334,8 +339,8 @@ resize resets it. An empty frame says how to fill it.
   amplitude against the scale bar at the right (a round value, for
   example "0.5 g 0-P; red 0.986": the bar, then the amplitude of the top
   colour). An overload or degraded frame is a grey row with
-  no fill, and it does not set the scale. A region with more than 64
-  frames shows every n-th frame, and the latest frame always. The
+  no fill, and it does not set the scale. A region shows at most 64
+  frames. The
   vertical line is the shaft rate (1x) of the displayed frame. A
   waterfall holds at most two units, one for each y axis of its trend.
 - **Summary**: one result card for each channel. A card shows its channel

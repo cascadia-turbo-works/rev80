@@ -107,6 +107,11 @@ chain, stage by stage". The facts that an agent gets wrong most often:
   engineering-unit axis. **No size may come from an estimate of free
   screen space**: split a measured size, or fill the parent (-1). Do not
   use `dpg.move_item` on a render path: it takes about 0.4 s.
+  Each dearpygui item lookup (`set_value`, `does_item_exist`) searches
+  the item tree: about 110 µs with 8 waterfalls. Do not check each
+  series on a render path. A waterfall's region holds only the frames
+  that draw in a quarter of the frame period. CONTRIBUTING.md, "E23.
+  Waterfall draw budget".
   The Charts tab (`gui_charts_tab.ChartsTab`) edits a working copy; Close
   saves `charts.yaml` only with a device connected. **A file's layout must never
   reach `charts.yaml` or the next live collector**, except by "Use for

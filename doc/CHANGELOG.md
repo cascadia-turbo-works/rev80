@@ -9,6 +9,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### feat/waterfall — waterfall draw budget (2026-12-02)
+
+#### Changed
+- The region of interest of a waterfall holds at most the frames that
+  draw in a quarter of the frame period. The draw time of a row is
+  measured on each draw. With no region set, the pane shows the latest
+  frames up to the limit. **Full window** is now **Latest frames**. The
+  note above the trend shows the limit. A drag that makes the region too
+  long keeps the edge that did not move.
+- The row series get no `does_item_exist` check: it took 0.87 s of a
+  1.19 s draw (8 channels, 64 rows). Rows that are empty already are not
+  set again.
+- Measured on a 1200-frame file, 8 channels of 2001 bins, 1 s frames
+  (i7-1260P, no viewport): each draw took 1.1 s (the first 3.3 s); now the
+  limit is 15 frames and a draw takes 190 to 225 ms. 4 channels: 55
+  frames, 185 ms. 2 channels: 64 frames, 62 ms. CONTRIBUTING E23.
+
 ### feat/waterfall — R24: waterfall chart (2026-12-02)
 
 #### Added

@@ -5,8 +5,10 @@ The pane is one column of subplots:
 1. A trend of the chart's channels (the overall, in each channel's record
    unit and mode), with the x axis set to the time span of the frame cache.
 2. A thin strip with a drag rectangle: a two-headed slider that selects
-   the region of interest (ROI). It starts at the full cache window, and
-   while it is full it follows the cache as frames arrive.
+   the region of interest (ROI). It starts at the latest frames of the
+   cache and follows the cache as frames arrive. The ROI holds at most the
+   frames that draw in `wf.DRAW_BUDGET_FRACTION` of the frame period, from
+   the measured draw time of a row.
 3. One waterfall plot for each channel: the spectrum of each cache frame
    in the ROI, drawn at its frame time (`rev80.waterfall`).
 
@@ -18,6 +20,8 @@ Render thread only. `ChartsView` owns a `WaterfallView` and calls
 """
 
 from __future__ import annotations
+
+import time
 
 import dearpygui.dearpygui as dpg
 import numpy as np
@@ -58,6 +62,18 @@ class WaterfallView:
         self._themes: dict[str, int] = {}
         # chart id -> the cache window of the last draw.
         self._window: dict[str, tuple] = {}
+        # chart id -> the region drawn: the ROI, or the latest frames; None: all.
+        self._shown: dict[str, tuple | None] = {}
+        # chart id -> the ROI edge that stays when the frame limit cuts it.
+        self._keep: dict[str, str] = {}
+        # chart id -> measured draw time of one row of one channel, s.
+        self._row_cost: dict[str, float] = {}
+        # chart id -> the frame limit of the ROI in use.
+        self._limit: dict[str, int] = {}
+        # (chart id, ch) -> the rows that hold data, from row 0.
+        self._filled: dict[tuple, int] = {}
+        # Time of the spectra computed in this draw: not part of the row cost.
+        self._spectra_s = 0.0
 
     @property
     def collector(self):
@@ -66,12 +82,15 @@ class WaterfallView:
     def forget(self) -> None:
         """Drop the widget state: the widgets are built again. The ROI stays."""
         self._window.clear()
+        self._filled.clear()
 
     def clear(self) -> None:
         """The cache was cleared: drop the spectra and every ROI."""
         self._spectra.clear()
         self.roi.clear()
         self._window.clear()
+        self._shown.clear()
+        self._keep.clear()
 
     # ------------------------------------------------------------------
     # Themes
@@ -116,13 +135,15 @@ class WaterfallView:
         view = self.view
         channels = view._series_channels(spec)
         with dpg.group(horizontal=True):
-            full = dpg.add_button(label='Full window', tag=ui.chart_wf(cid, 'full'),
+            full = dpg.add_button(label='Latest frames', tag=ui.chart_wf(cid, 'full'),
                                   callback=lambda *_: self.reset_roi(cid))
             view.host._tooltip(
                 full,
-                "Select the whole frame cache. Drag the edges of the bar below "
-                "the trend to select a region of interest; drag its middle to "
-                "move it.")
+                "Select the latest frames; the region then follows the cache. "
+                "Drag the edges of the bar below the trend to select a region "
+                "of interest; drag its middle to move it.\n\n"
+                "A region holds at most the frames that draw in a quarter of "
+                "the frame period, so the screen keeps up with the data.")
             dpg.add_text('', tag=ui.chart_wf(cid, 'info'), color=_c('MUTED'))
         n_wf = max(1, len(channels))
         ratios = ([TREND_RATIO, STRIP_RATIO]
@@ -201,12 +222,21 @@ class WaterfallView:
         tag = ui.chart_wf(cid, 'roi')
         if not dpg.does_item_exist(tag):
             return
-        self.roi[cid] = wf.roi_of_drag(dpg.get_value(tag), self._window.get(cid))
+        roi = wf.roi_of_drag(dpg.get_value(tag), self._window.get(cid))
+        before = self._shown.get(cid) or self._window.get(cid)
+        if roi is not None and before is not None:
+            # The edge that moved less stays when the frame limit cuts the ROI.
+            moved_hi = abs(roi[1] - before[1]) > abs(roi[0] - before[0])
+            self._keep[cid] = 'lo' if moved_hi else 'hi'
+        self.roi[cid] = roi
+        # The next drag event can come before the next draw.
+        self._shown[cid] = roi
         self.view.host._redraw()
 
     def reset_roi(self, cid: str) -> None:
-        """The ROI back to the full cache window, which then follows the cache."""
+        """The ROI back to the latest frames, which then follow the cache."""
         self.roi[cid] = None
+        self._keep[cid] = 'hi'
         self.view.host._redraw()
 
     # ------------------------------------------------------------------
@@ -214,30 +244,62 @@ class WaterfallView:
     # ------------------------------------------------------------------
 
     def draw(self, spec, snapshot) -> None:
+        start = time.perf_counter()
+        self._spectra_s = 0.0
         cid = spec.chart_id
         view = self.view
         view._draw_trend(spec)
         frames = snapshot.frames
-        window = wf.cache_window([self._frame_time(f) for f in frames])
+        times = [self._frame_time(f) for f in frames]
+        window = wf.cache_window(times)
         self._window[cid] = window
-        roi = wf.clamp_roi(self.roi.get(cid), window)
-        self.roi[cid] = roi
-        self._draw_roi(cid, window, roi)
-        self._prune(frames)
         n_rows = n_rows_for(self.collector.config.cache_frames)
-        counts = None
-        for ch in view._series_channels(spec):
-            got = self._draw_channel(spec, ch, snapshot, roi, n_rows)
+        channels = view._series_channels(spec)
+        limit = self._limit_for(cid, len(channels), n_rows)
+        roi = wf.clamp_roi(self.roi.get(cid), window)
+        if roi is not None:
+            roi = wf.limit_roi(times, roi, limit, self._keep.get(cid, 'hi'))
+        self.roi[cid] = roi
+        shown = roi if roi is not None else wf.limit_roi(times, None, limit)
+        self._shown[cid] = shown
+        self._draw_roi(cid, window, shown)
+        self._prune(frames)
+        counts, n_drawn = None, 0
+        for ch in channels:
+            got = self._draw_channel(spec, ch, snapshot, shown, n_rows)
             counts = counts or got
-        self._set_info(cid, window, roi, counts)
+            n_drawn += got[0] if got else 0
+        self._measure(cid, time.perf_counter() - start - self._spectra_s, n_drawn)
+        self._set_info(cid, window, roi, shown, counts, limit)
 
+    def _limit_for(self, cid: str, n_channels: int, n_rows: int) -> int:
+        """The frame limit of the ROI, from the measured row cost (the seed before one)."""
+        cost = self._row_cost.get(cid, wf.SEED_ROW_COST_S)
+        measured = wf.max_roi_frames(self.collector.config.acquisition_period, cost,
+                                     n_channels, n_rows)
+        limit = wf.next_limit(self._limit.get(cid), measured)
+        self._limit[cid] = limit
+        return limit
+
+    def _measure(self, cid: str, seconds: float, n_drawn: int) -> None:
+        """Update the row cost: the draw time, less new spectra, over the rows drawn.
+
+        The fixed part of a draw (the trend, the 1x line) is spread over the
+        rows, so the limit settles where the whole draw fits the budget.
+        """
+        if n_drawn <= 0 or seconds <= 0.0:
+            return
+        cost = seconds / n_drawn
+        old = self._row_cost.get(cid)
+        self._row_cost[cid] = cost if old is None else 0.5 * (old + cost)
     @staticmethod
     def _frame_time(frame: dict) -> float:
         sample = next((v for k, v in frame.items() if isinstance(k, int)), None)
         return float(sample.rel_time) if sample is not None else float('nan')
 
     def _draw_roi(self, cid: str, window, roi) -> None:
-        """The trend and the strip on the cache window; the rectangle and the trend lines on the ROI."""
+        """The trend and the strip on the cache window; the rectangle and the
+        trend lines on the region drawn (`roi`; None: the whole cache)."""
         if window is None:
             view_set(ui.chart_wf(cid, 'roi_lines'), [[]])
             return
@@ -252,16 +314,18 @@ class WaterfallView:
                 dpg.set_value(rect, want)
         view_set(ui.chart_wf(cid, 'roi_lines'), [[lo, hi]] if roi is not None else [[]])
 
-    def _set_info(self, cid: str, window, roi, counts) -> None:
+    def _set_info(self, cid: str, window, roi, shown, counts, limit: int) -> None:
         if window is None or counts is None:
             view_set(ui.chart_wf(cid, 'info'), 'no frames')
             return
-        lo, hi = roi if roi is not None else window
+        lo, hi = shown if shown is not None else window
         n, n_flagged = counts
-        which = 'full cache' if roi is None else 'region'
+        which = 'region' if roi is not None else (
+            'full cache' if shown is None else 'latest')
         text = f'{which} {lo:.1f} to {hi:.1f} s: {n} frames'
         if n_flagged:
             text += f', {n_flagged} overload or degraded (grey)'
+        text += f'; limit {limit} frames'
         view_set(ui.chart_wf(cid, 'info'), text)
 
     def _settings_key(self, ch: int) -> tuple:
@@ -287,7 +351,9 @@ class WaterfallView:
         hit = self._spectra.get((id(sample), ch))
         if hit is not None and hit[0] is sample and hit[1] == key:
             return hit[2], hit[3]
+        start = time.perf_counter()
         r = self.collector.record_view_of_sample(ch, sample)
+        self._spectra_s += time.perf_counter() - start
         if r is None or r.freq is None or len(r.freq) == 0:
             return None
         out = (np.asarray(r.freq, dtype=float), np.asarray(r.spectrum, dtype=float))
@@ -297,6 +363,8 @@ class WaterfallView:
     def _draw_channel(self, spec, ch: int, snapshot, roi, n_rows: int):
         """Draw one channel's rows; (rows, flagged rows), or None with no data."""
         cid = spec.chart_id
+        if not dpg.does_item_exist(ui.chart_wf(cid, 'plot', ch)):
+            return None
         if not self.view._has_data(spec, ch):
             self._empty_rows(cid, ch, n_rows)
             return None
@@ -338,8 +406,13 @@ class WaterfallView:
         A valid row is coloured by amplitude on a jet scale from 0 to `peak`
         (the peak of the region), one segment series for each level. A
         flagged row is one grey line with no fill.
+
+        The row series exist when the channel plot exists: `_put()`, no
+        existence check. A row that is empty already is not set again.
         """
-        for row in range(n_rows):
+        filled = self._filled.get((cid, ch), 0)
+        self._filled[(cid, ch)] = min(len(drawn), n_rows)
+        for row in range(min(max(len(drawn), filled), n_rows)):
             fill, line = ui.chart_wf(cid, 'fill', ch, row), ui.chart_wf(cid, 'line', ch, row)
             if row >= len(drawn):
                 self._empty_row(cid, ch, row)
@@ -347,12 +420,12 @@ class WaterfallView:
             r, (freq, amp) = drawn[len(drawn) - 1 - row]
             top = r.rel_time + k * amp
             if r.flagged:
-                view_set(line, [freq, top])
-                view_set(fill, [[], [], []])
+                _put(line, [freq, top])
+                _put(fill, [[], [], []])
                 self._set_segments(cid, ch, row, None)
                 continue
-            view_set(line, [[], []])
-            view_set(fill, [freq, top, np.full(len(freq), r.rel_time)])
+            _put(line, [[], []])
+            _put(fill, [freq, top, np.full(len(freq), r.rel_time)])
             levels = wf.segment_levels(amp, peak)
             self._set_segments(cid, ch, row, (freq, top, levels))
 
@@ -363,16 +436,19 @@ class WaterfallView:
             tag = ui.chart_wf(cid, f'seg{level}', ch, row)
             # numpy arrays: set_value reads the buffer, about 16 times
             # faster than a list.
-            view_set(tag, [[], []] if parts is None else list(parts[level]))
+            _put(tag, [[], []] if parts is None else list(parts[level]))
 
     def _empty_row(self, cid: str, ch: int, row: int) -> None:
-        view_set(ui.chart_wf(cid, 'fill', ch, row), [[], [], []])
-        view_set(ui.chart_wf(cid, 'line', ch, row), [[], []])
+        _put(ui.chart_wf(cid, 'fill', ch, row), [[], [], []])
+        _put(ui.chart_wf(cid, 'line', ch, row), [[], []])
         self._set_segments(cid, ch, row, None)
 
     def _empty_rows(self, cid: str, ch: int, n_rows: int) -> None:
-        for row in range(n_rows):
+        if not dpg.does_item_exist(ui.chart_wf(cid, 'plot', ch)):
+            return
+        for row in range(min(self._filled.get((cid, ch), n_rows), n_rows)):
             self._empty_row(cid, ch, row)
+        self._filled[(cid, ch)] = 0
         view_set(ui.chart_wf(cid, 'bar', ch), [[], []])
         view_set(ui.chart_wf(cid, 'one_x', ch), [[]])
         if dpg.does_item_exist(ui.chart_wf(cid, 'bar_label', ch)):
@@ -422,3 +498,12 @@ class WaterfallView:
 def view_set(tag, value) -> None:
     if dpg.does_item_exist(tag):
         dpg.set_value(tag, value)
+
+
+def _put(tag, value) -> None:
+    """`set_value` with no existence check, for the row series of a built plot.
+
+    `does_item_exist` searches the item tree: about 120 us for each call
+    with 8 waterfalls of 64 rows, 73 % of the draw time (CONTRIBUTING E23).
+    """
+    dpg.set_value(tag, value)

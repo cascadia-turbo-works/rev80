@@ -919,7 +919,7 @@ def test_a_flagged_frame_is_a_grey_row_with_no_fill(view, monkeypatch):
     assert '1 overload or degraded' in dpg.get_value(ui.chart_wf('w', 'info'))
 
 
-def test_the_roi_selects_rows_and_full_window_follows_the_cache(view, monkeypatch):
+def test_the_roi_selects_rows_and_latest_frames_follows_the_cache(view, monkeypatch):
     dc, _ = _waterfall_view(view, monkeypatch)
     view.render(dc.snapshot())
     assert dpg.get_value(ui.chart_wf('w', 'roi'))[::2] == [0.0, 4.0]
@@ -936,6 +936,63 @@ def test_the_roi_selects_rows_and_full_window_follows_the_cache(view, monkeypatc
     assert view._waterfall.roi['w'] is None
     (xs, _), _ = _row('w', 0, 4)
     assert len(xs) > 0
+
+
+def _force_limit(view, dc, monkeypatch, limit, n_channels=2):
+    """A fixed row cost that gives `limit` frames in the draw budget."""
+    from rev80 import waterfall as wf
+    budget = wf.DRAW_BUDGET_FRACTION * dc.config.acquisition_period
+    view._waterfall._row_cost['w'] = budget / (n_channels * (limit + 0.5))
+    view._waterfall._limit.pop('w', None)
+    monkeypatch.setattr(view._waterfall, '_measure', lambda *a: None)
+
+
+def test_the_latest_frames_that_draw_in_the_budget_are_shown(view, monkeypatch):
+    dc, _ = _waterfall_view(view, monkeypatch)
+    view.render(dc.snapshot())
+    (xs, _), _ = _row('w', 0, 4)
+    assert len(xs) > 0                                 # 5 frames fit
+    _force_limit(view, dc, monkeypatch, 2)
+    view.render(dc.snapshot())
+    assert view._waterfall._limit['w'] == 2
+    for row in (0, 1):
+        assert len(_row('w', 0, row)[0][0]) > 0
+    for row in (2, 3, 4):                              # emptied when the region shrank
+        (xs, _), (fx, _, _) = _row('w', 0, row)
+        assert list(xs) == [] and list(fx) == []
+    assert dpg.get_value(ui.chart_wf('w', 'roi'))[::2] == [3.0, 4.0]
+    assert view._waterfall.roi['w'] is None            # still follows the cache
+    info = dpg.get_value(ui.chart_wf('w', 'info'))
+    assert info.startswith('latest 3.0 to 4.0 s: 2 frames') and 'limit 2 frames' in info
+
+
+def test_a_dragged_roi_is_cut_to_the_limit_from_the_edge_that_moved(view, monkeypatch):
+    dc, _ = _waterfall_view(view, monkeypatch)
+    _force_limit(view, dc, monkeypatch, 2)
+    view.render(dc.snapshot())                         # shows 3.0 to 4.0
+    dpg.set_value(ui.chart_wf('w', 'roi'), [0.5, 0.0, 4.0, 1.0])   # start moved
+    view._waterfall._on_roi_drag('w')
+    view.render(dc.snapshot())
+    assert view._waterfall.roi['w'] == (3.0, 4.0)
+    dpg.set_value(ui.chart_wf('w', 'roi'), [1.0, 0.0, 2.0, 1.0])
+    view._waterfall._on_roi_drag('w')
+    dpg.set_value(ui.chart_wf('w', 'roi'), [1.0, 0.0, 3.5, 1.0])   # end moved
+    view._waterfall._on_roi_drag('w')
+    view.render(dc.snapshot())
+    assert view._waterfall.roi['w'] == (1.0, 2.0)
+
+
+def test_the_row_cost_is_measured_without_the_new_spectra(view, monkeypatch):
+    dc, _ = _waterfall_view(view, monkeypatch)
+    real = dc.record_view_of_sample
+
+    def slow(ch, s):
+        import time
+        time.sleep(0.01)
+        return real(ch, s)
+    monkeypatch.setattr(dc, 'record_view_of_sample', slow)
+    view.render(dc.snapshot())                         # 10 new spectra, 0.1 s
+    assert view._waterfall._row_cost['w'] < 0.01
 
 
 def test_a_cached_frame_is_transformed_once(view, monkeypatch):

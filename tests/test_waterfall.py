@@ -103,3 +103,37 @@ def test_the_segments_of_each_level_are_point_pairs_in_frequency_order():
     parts = wf.segments_by_level(x, y, np.array([1, 0, 1]), n_levels=3)
     assert [p[0].tolist() for p in parts] == [[1.0, 2.0], [0.0, 1.0, 2.0, 3.0], []]
     assert parts[1][1].tolist() == [5.0, 6.0, 7.0, 8.0]
+
+
+# ---------------------------------------------------------------------------
+# Frame limit: the ROI holds the frames that draw in the budget
+# ---------------------------------------------------------------------------
+
+def test_the_frame_limit_is_the_rows_of_all_channels_that_draw_in_the_budget():
+    # 1 s frames: a 250 ms budget; 8 channels at 2.5 ms a row: 12 frames.
+    assert wf.max_roi_frames(1.0, 2.5e-3, 8, 64) == 12
+    assert wf.max_roi_frames(1.0, 2.5e-3, 1, 64) == 64            # the row pool
+    assert wf.max_roi_frames(0.01, 1.0, 8, 64) == 1               # at least one
+    assert wf.max_roi_frames(1.0, 0.0, 8, 64) == 64               # no cost yet
+
+
+def test_a_small_change_of_the_measured_limit_keeps_the_limit_in_use():
+    assert wf.next_limit(None, 12) == 12
+    assert wf.next_limit(15, 17) == 15                            # within 20 %
+    assert wf.next_limit(15, 10) == 10                            # shrinks at once
+    assert wf.next_limit(20, 64) == 30                            # grows 1.5x a draw
+    assert wf.next_limit(1, 64) == 2
+
+
+def test_the_whole_cache_gives_the_latest_frames_when_it_does_not_fit():
+    times = [0.0, 1.0, 2.0, 3.0, 4.0]
+    assert wf.limit_roi(times, None, 5) is None
+    assert wf.limit_roi(times, None, 2) == (3.0, 4.0)
+    assert wf.limit_roi([0.0, math.nan, 2.0, 3.0], None, 2) == (2.0, 3.0)
+
+
+def test_a_cut_roi_keeps_the_edge_that_did_not_move():
+    times = [float(i) for i in range(10)]
+    assert wf.limit_roi(times, (2.0, 8.0), 3, keep='hi') == (6.0, 8.0)
+    assert wf.limit_roi(times, (2.0, 8.0), 3, keep='lo') == (2.0, 4.0)
+    assert wf.limit_roi(times, (2.5, 4.5), 3) == (2.5, 4.5)       # fits: unchanged
