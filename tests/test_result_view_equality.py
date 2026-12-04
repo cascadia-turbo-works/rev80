@@ -44,6 +44,20 @@ def _check(k, f, actual, desired):
                                atol=FLOAT_TOL * (scale or 1.0), err_msg=msg)
 
 
+#: The high-pass design and band guard of the reference. The reference checks
+#: the view path, not the filter or the band mask, so it is pinned to the
+#: design that made it.
+REFERENCE_PASSBAND_TOLERANCE = 0.9
+REFERENCE_BAND_GUARD_BINS = 0
+
+
+@pytest.fixture(autouse=True)
+def _reference_design(monkeypatch):
+    from rev80 import _dsp
+    monkeypatch.setattr(_dsp, 'PASSBAND_TOLERANCE', REFERENCE_PASSBAND_TOLERANCE)
+    monkeypatch.setattr(_dsp, 'BAND_GUARD_BINS', REFERENCE_BAND_GUARD_BINS)
+
+
 @pytest.mark.parametrize('k', range(len(ref.CASES)))
 def test_result_view_equals_the_old_path(k):
     unit, mode, n_avg, sensor = ref.CASES[k]

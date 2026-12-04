@@ -337,6 +337,33 @@ def test_speed_ramp_across_the_block_is_flagged_unsteady():
     assert r.rpm is not None, 'an unsteady frame still reports its mean rate'
 
 
+def _ramped_pulses(f0: float, ramp: float, dur: float = 1.0):
+    """Pulses whose rate rises linearly by `ramp` (fraction) over the block."""
+    n = int(HW_FS * dur)
+    t = np.arange(n) / HW_FS
+    phase = 2 * np.pi * f0 * (t + ramp * t * t / (2 * dur))
+    return np.where(np.mod(phase, 2 * np.pi) < 2 * np.pi * 0.05,
+                    AMPL_MV, 0.0) + OFFSET_MV - AMPL_MV / 2.0
+
+
+@pytest.mark.parametrize('ramp_pct', [1.5, 3.0])
+def test_drift_is_the_speed_change_over_the_block(ramp_pct):
+    """speed_drift_pct is the change over the block, so a 1.5 % ramp is 'unsteady'.
+
+    The half-block statistic alone reads half the change: on a 4824A an AWG
+    ramp of 1.4 % gave 0/12 'unsteady' frames against the 1.0 % limit.
+    """
+    r = tach.tach_result(_ramped_pulses(30.0, ramp_pct / 100.0), HW_FS,
+                         ch=0, rel_time=0.0)
+    assert r.speed_drift_pct == pytest.approx(ramp_pct, rel=0.2)
+    assert r.quality == 'unsteady'
+
+
+def test_a_ramp_below_the_limit_stays_ok():
+    r = tach.tach_result(_ramped_pulses(30.0, 0.005), HW_FS, ch=0, rel_time=0.0)
+    assert r.quality == 'ok'
+
+
 def test_drift_is_reported_signed_so_the_direction_is_recoverable():
     x = make_pulses(1800.0, HW_FS)
     assert tach.tach_result(x, HW_FS, ch=0, rel_time=0.0).speed_drift_pct == (

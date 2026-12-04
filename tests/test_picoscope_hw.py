@@ -459,7 +459,12 @@ class TestPicoScopeTachometer:
         assert all(r.channel != 0 for r in results)
 
     def test_four_channels_with_a_tach_stream_cleanly(self):
-        """Four channels, one a tachometer, stream 8 s with no overflow or degraded frame."""
+        """Four channels, one a tachometer, stream 8 s with no degraded frame.
+
+        Overflow is checked on channel A only: it is the AWG input. B to D
+        carry whatever the bench has (an IEPE coupler gives an 11.7 V bias
+        that overflows ±5 V DC), and an overflow there is not a code fault.
+        """
         sensor = _get_hardware_sensor()
         dc = vc.DataCollector(config=_tach_config('DC', channels=(0, 1, 2, 3)))
         dc.connect_sensor(sensor, siggen_config={
@@ -475,12 +480,12 @@ class TestPicoScopeTachometer:
                     dc.new_frame_event.clear()
                     frame = dc.data['frame_cache'][-1]
                     frames += 1
+                    overflow += bool(frame[0].overflow)
                     for s in frame.values():
-                        overflow += bool(s.overflow)
                         degraded += bool(s.degraded)
             dc.stop_stream()
         finally:
             dc.disconnect_sensor()
         assert frames >= 3, f'only {frames} frames in 8 s at 4 channels'
-        assert overflow == 0, f'{overflow} overflowed channel-frames'
+        assert overflow == 0, f'{overflow} overflowed frames on channel A (the AWG)'
         assert degraded == 0, f'{degraded} rate-degraded channel-frames'

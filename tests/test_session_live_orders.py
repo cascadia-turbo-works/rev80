@@ -207,11 +207,14 @@ def test_pre_trigger_frames_of_an_old_band_are_not_used(tmp_path):
     assert len(frames) >= 6
     # Every point is for the declared band (10 Hz). Far from 2 Hz, the replay
     # and the live overall agree closely, so a point of the old band
-    # (about 46 times higher in velocity) fails this.
+    # (about 46 times higher in velocity) fails this. 10 %: the band keeps one
+    # guard bin below the edge, where the live (carried) and replayed (seeded)
+    # high-pass differ most; displacement weights it by 1/omega**2 (0.946).
+    # Velocity and acceleration agree within 1.1 %.
     bare = [vc.VibeSample(status='OK', _timestamp=datetime.now(), samplerate=f[0].samplerate,
                           unit='mV', overflow=False, data=f[0].data) for f in frames]
     replay = loaded._stored_orders(bare)
-    np.testing.assert_allclose(loaded.trend[0]['orders'], replay, rtol=0.05)
+    np.testing.assert_allclose(loaded.trend[0]['orders'], replay, rtol=0.10)
     # The frames of the new band use their stored live overalls.
     assert any(loaded.stored_orders_valid(f[0]) for f in frames)
     assert not all(loaded.stored_orders_valid(f[0]) for f in frames)
