@@ -20,6 +20,9 @@ from which every frame of every run is within --tol of its reference.
     scripts/settling-probe                       # 1 Vpp 500 Hz sine, AC
     scripts/settling-probe --offset-mv 1000      # with a DC step on the coupling
     scripts/settling-probe --no-awg --starts 3   # a sensor on Channel A
+    scripts/settling-probe --no-awg --channel 1 --sensor-mv-per-g 500 \
+        --save-first /tmp/frames                 # a 500 mV/g sensor on Channel B:
+                                                 # acceleration and velocity
 """
 
 import argparse
@@ -30,7 +33,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'src'))
 
+import numpy as np  # noqa: E402
+
 import rev80 as vc  # noqa: E402
+from rev80.scope_sensor import ScopeSensor  # noqa: E402
 
 POLL_S = 0.05
 
@@ -51,7 +57,13 @@ def parse_args() -> argparse.Namespace:
     p.add_argument('--freq-hz', type=float, default=500.0, help='AWG frequency')
     p.add_argument('--pktopk-mv', type=float, default=1000.0, help='AWG peak to peak')
     p.add_argument('--offset-mv', type=float, default=0.0, help='AWG DC offset')
-    p.add_argument('--no-awg', action='store_true', help='no AWG: a sensor drives Channel A')
+    p.add_argument('--no-awg', action='store_true', help='no AWG: a sensor drives the channel')
+    p.add_argument('--channel', type=int, default=0, choices=range(8),
+                   help='channel index, 0 = A (default 0). The AWG reaches A only')
+    p.add_argument('--sensor-mv-per-g', type=float, default=0.0,
+                   help='assign a g sensor of this sensitivity: overalls in g and mm/s')
+    p.add_argument('--save-first', type=Path, default=None,
+                   help='directory: save the frame 0 waveform (mV) of each run')
     p.add_argument('--keep-connected', action='store_true',
                    help='connect once; stop and start between runs')
     return p.parse_args()
@@ -64,9 +76,10 @@ def make_config(a: argparse.Namespace) -> vc.AcquisitionSettings:
     cfg.highpass_enabled = a.highpass_fc > 0
     if a.highpass_fc > 0:
         cfg.highpass_fc = a.highpass_fc
-    cfg.channel_voltage_ranges = {0: a.range}
+    cfg.channel_voltage_ranges = {a.channel: a.range}
     cfg.coupling = a.coupling
-    cfg.enabled_channels = [0]
+    cfg.channel_couplings = {a.channel: a.coupling}
+    cfg.enabled_channels = [a.channel]
     return cfg
 
 
@@ -77,8 +90,8 @@ def siggen_of(a: argparse.Namespace) -> 'dict | None':
             'offset_uv': int(a.offset_mv * 1000), 'wave_type': 'PS4000A_SINE'}
 
 
-def take_frames(dc: vc.DataCollector, n: int, timeout_s: float) -> list:
-    """Start the stream, wait for n frames, stop. The frames of channel 0, oldest first."""
+def take_frames(dc: vc.DataCollector, ch: int, n: int, timeout_s: float) -> list:
+    """Start the stream, wait for n frames, stop. The frames of channel `ch`, oldest first."""
     dc.start_stream()
     if dc.start_error:
         raise RuntimeError(f'start failed: {dc.start_error}')
@@ -89,12 +102,18 @@ def take_frames(dc: vc.DataCollector, n: int, timeout_s: float) -> list:
             raise RuntimeError(f'{len(dc.data["frame_cache"])} of {n} frames in {timeout_s:.0f} s')
         time.sleep(POLL_S)
     dc.stop_stream()
-    return [frame[0] for frame in list(dc.data['frame_cache'])[:n]]
+    return [frame[ch] for frame in list(dc.data['frame_cache'])[:n]]
 
 
-def overalls_of(dc: vc.DataCollector, frames: list) -> list:
-    unit, mode = dc.default_view_of(0)
-    return [dc._view_of_sample(0, s, unit, mode).overall for s in frames]
+def views_of(dc: vc.DataCollector, ch: int, sensor: bool) -> list:
+    """(unit, mode) of each overall to report."""
+    if sensor:
+        return [('g', 'RMS'), ('mm/s', 'RMS')]
+    return [dc.default_view_of(ch)]
+
+
+def overalls_of(dc: vc.DataCollector, ch: int, frames: list, unit: str, mode: str) -> list:
+    return [dc._view_of_sample(ch, s, unit, mode).overall for s in frames]
 
 
 def main() -> int:
@@ -104,16 +123,25 @@ def main() -> int:
     sensors = vc.VibeSensor.find()
     if not sensors:
         sys.exit('no PicoScope found')
+    if not a.no_awg and a.channel != 0:
+        sys.exit('the AWG reaches Channel A only: use --no-awg with --channel')
     cfg = make_config(a)
     dc = vc.DataCollector(config=cfg)
+    ch = a.channel
+    if a.sensor_mv_per_g > 0:
+        dc.set_scope_sensor(ch, ScopeSensor(name='probe', engineering_units='g',
+                                            sensitivity=a.sensor_mv_per_g))
+    views = views_of(dc, ch, a.sensor_mv_per_g > 0)
+    if a.save_first is not None:
+        a.save_first.mkdir(parents=True, exist_ok=True)
     timeout_s = 10.0 + 2.0 * a.frames * cfg.acquisition_period
     source = ('sensor' if a.no_awg else
               f'AWG {a.freq_hz:g} Hz {a.pktopk_mv:g} mVpp offset {a.offset_mv:g} mV')
     hp = cfg.highpass_fc if cfg.highpass_enabled else 'off'
-    print(f'frame time {cfg.acquisition_period:.3f} s, high-pass {hp}, '
-          f'{a.coupling}, range {a.range}, {source}')
+    print(f'channel {"ABCDEFGH"[ch]}, frame time {cfg.acquisition_period:.3f} s, '
+          f'high-pass {hp}, {a.coupling}, range {a.range}, {source}')
 
-    runs = []        # (rel_times, errors) for each start
+    runs = {v: [] for v in views}        # (rel_times, errors) for each start
     try:
         if a.keep_connected:
             dc.connect_sensor(sensors[0], siggen_config=siggen_of(a))
@@ -121,33 +149,40 @@ def main() -> int:
             if not a.keep_connected:
                 dc.connect_sensor(sensors[0], siggen_config=siggen_of(a))
             try:
-                frames = take_frames(dc, a.frames, timeout_s)
+                frames = take_frames(dc, ch, a.frames, timeout_s)
             finally:
                 if not a.keep_connected:
                     dc.disconnect_sensor()
-            ov = overalls_of(dc, frames)
-            ref = statistics.median(ov[-a.settled:])
-            runs.append(([float(s.rel_time) for s in frames], [o / ref - 1 for o in ov]))
-            print(f'run {run + 1}: reference {ref:.4f} {dc.default_view_of(0)[0]}')
+            if a.save_first is not None:
+                np.save(a.save_first / f'run{run + 1}_frame0_mV.npy', np.asarray(frames[0].data))
+            for unit, mode in views:
+                ov = overalls_of(dc, ch, frames, unit, mode)
+                ref = statistics.median(ov[-a.settled:])
+                runs[(unit, mode)].append(([float(s.rel_time) for s in frames],
+                                           [o / ref - 1 for o in ov]))
+                print(f'run {run + 1}: reference {ref:.5g} {unit} {mode}; '
+                      f'frame 0 {ov[0]:.5g} ({ov[0] / ref - 1:+.2%})')
     finally:
         if a.keep_connected:
             dc.disconnect_sensor()
 
-    print(f'\n{"frame":>5} {"rel_time s":>10} ' + ' '.join(f'{f"run {r + 1}":>9}'
-                                                       for r in range(len(runs))))
-    for i in range(a.frames):
-        t = statistics.median(r[0][i] for r in runs)
-        print(f'{i:>5} {t:>10.3f} ' + ' '.join(f'{r[1][i]:>+9.2%}' for r in runs))
-
-    worst = [max(abs(r[1][i]) for r in runs) for i in range(a.frames)]
-    first_ok = next((i for i in range(a.frames) if all(w <= a.tol for w in worst[i:])), None)
-    if first_ok is None:
-        print(f'\nnot settled within {a.frames} frames at {a.tol:.1%}')
-        return 1
-    t_ok = statistics.median(r[0][first_ok] for r in runs)
-    print(f'\nsettled from frame {first_ok} (rel_time {t_ok:.3f} s) at {a.tol:.1%}; '
-          f'frames to flag: {first_ok}')
-    return 0
+    status = 0
+    for (unit, mode), rs in runs.items():
+        print(f'\n{unit} {mode}\n{"frame":>5} {"rel_time s":>10} '
+              + ' '.join(f'{f"run {r + 1}":>9}' for r in range(len(rs))))
+        for i in range(a.frames):
+            t = statistics.median(r[0][i] for r in rs)
+            print(f'{i:>5} {t:>10.3f} ' + ' '.join(f'{r[1][i]:>+9.2%}' for r in rs))
+        worst = [max(abs(r[1][i]) for r in rs) for i in range(a.frames)]
+        first_ok = next((i for i in range(a.frames) if all(w <= a.tol for w in worst[i:])), None)
+        if first_ok is None:
+            print(f'{unit}: not settled within {a.frames} frames at {a.tol:.1%}')
+            status = 1
+            continue
+        t_ok = statistics.median(r[0][first_ok] for r in rs)
+        print(f'{unit}: settled from frame {first_ok} (rel_time {t_ok:.3f} s) at {a.tol:.1%}; '
+              f'frames to flag: {first_ok}')
+    return status
 
 
 if __name__ == '__main__':
