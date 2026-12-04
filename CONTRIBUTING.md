@@ -186,7 +186,7 @@ doc/
 | `simulation.py` | `SimulatedSensor` and the signal generators |
 | `scope_sensor.py` | `ScopeSensor`: IEPE sensor name, sensitivity (mV per EU), engineering units, UUID, notes |
 | `scope_sensor_registry.py` | `ScopeSensorRegistry`: the YAML sensor library |
-| `charts.py` | The chart layout: panes (`ChartSpec`), pages (`PageSpec`, `PRESETS`) and `ChartSet` with the page edits (a pane is in one frame at most; a smaller preset or a removed page never deletes a pane), the unit rule `unit_reachable()` (also used by the collector views), `problems()`, `default_layout()`, `migrated_layout()` for a layout with no pages, `charts.yaml` load and save. No dearpygui import |
+| `charts.py` | The chart layout: panes (`ChartSpec`), pages (`PageSpec`: a split tree, `PRESETS` or `CUSTOM_PRESET`) and `ChartSet` with the page edits (also split, close and drag ratios of a frame) (a pane is in one frame at most; a smaller preset or a removed page never deletes a pane), the unit rule `unit_reachable()` (also used by the collector views), `problems()`, `default_layout()`, `migrated_layout()` for a layout with no pages, `charts.yaml` load and save. No dearpygui import |
 | `convert_0x.py` | `rev80 convert-0x`: a converted copy of a 0.x data file, with the default chart layout. Reads with `h5py` only; the app has no reader for the 0.x layouts |
 | `config.py` | Config directory, YAML load and save (atomic), built-in defaults, `channel_role_state()`, `charts_config_path()` |
 | `sample.py` | `AcquisitionSettings`, `VibeSample`, `ChannelResult` |
@@ -199,7 +199,10 @@ doc/
 | `gui_charts_tab.py` | `ChartsTab`: the Charts tab of the configuration dialog; edits a working copy of the layout, applied at Close |
 | `gui_charts.py` | `ChartsView`: one main-window tab for each page of `DataCollector.chart_layout()`, a pane in each frame, the renderers for each chart type, the summary pane (result cards in the record unit of each channel, reflowed to the pane width), the envelope band controls |
 | `gui_waterfall.py` | `WaterfallView`: the waterfall pane (a trend, a region-of-interest strip with a drag rectangle, one waterfall plot for each channel). Keeps the spectrum of each cached frame, so a new frame costs one transform for each channel |
-| `gui_pages.py` | Page grids: `split_heights()`, `columns_for()`, `build_grid()` (child-window rows, a stretch table for the columns), `fit_rows()`, `SizeWatch` (a size reported once it is still for 0.3 s). Sizes come from measured items, never from an estimate of free screen space |
+| `splits.py` | Split trees of a page: `Split`, split and close a frame, ratios, normal form, `matches()` against a preset, the stored list form. No dearpygui import |
+| `gui_page_editor.py` | `PageEditor`: edit mode (the "Edit layout" tab, Ctrl+L), the "+" tab, the settings row of each page and the header of each frame on the main window; the page edits, saved to `charts.yaml` with live data; drag ratios; the recording lock |
+| `gui_frame_cards.py` | `FrameCards`: a `ChartsTab` whose cards show in the frames in edit mode and edit the layout in effect, not a working copy. Its widget tags have their own prefix (`_row_tag()`, `_ch_tag()`) |
+| `gui_pages.py` | Page grids: `split_heights()`, `columns_for()`, `build_grid()` of a split tree (child-window rows for a stacked split, a stretch table for a side-by-side split), `fit()`, `dragged()`, `SizeWatch` (a size reported once it is still for 0.3 s). Sizes come from measured items, never from an estimate of free screen space |
 | `headless.py` | `rev80 headless` / `rev80-headless`: the interval datalogger with no GUI |
 | `monitor/session.py` | `MonitorSession` and the shared session factory: `session_from()`, `channel_snapshot_for()`, `sensor_snapshot_for()`, `pre_buffer_frames_for()`, `required_cache_frames()` |
 | `monitor/gate.py` | `IntervalGate`: capture schedule on a fixed grid; burst entry and exit |
@@ -288,11 +291,25 @@ DataCollector.receive_data()
   summaries draw first, and a result with peaks serves a spectrum's request
   without peaks.
 - **Sizes** (`ChartsView.watch_sizes()`, once for each render tick): the
-  page on screen measures its host and each summary pane. A size that is
-  still for 0.3 s splits the rows again (`gui_pages.fit_rows()`) or sets
-  the card columns (`reflow_summary()`). A new column count builds the cards
+  page on screen measures the container of each stacked split and each
+  summary pane. A size that is still for 0.3 s splits the rows again
+  (`gui_pages.fit()`) or sets the card columns (`reflow_summary()`). On a
+  left mouse release only, `PageEditor.check_drags()` measures the rows
+  and columns: a row whose height is not the height last set, or a column
+  more than 12 px off its share (more than the cell padding), was dragged,
+  and its measured ratios become the page's split, with no rebuild. A new column count builds the cards
   again and redraws, because dearpygui's `move_item` takes about 0.4 s for
   each item.
+- **Page edits on the main window** (`gui_page_editor.PageEditor`): each
+  edit makes a new `ChartSet`, sets `DataCollector.chart_set`, saves
+  `charts.yaml` only when `GUI._live_data_on_screen()`, and rebuilds. A
+  page name and a drag do not rebuild (`ChartsView.adopt_layout()`): a
+  rebuild resets the zoom of every plot. A card edit in edit mode does not
+  rebuild either; it marks the plots stale, and the end of edit mode
+  builds them once. Edit mode hides each pane (`show=False`), so
+  `on_screen()` skips it and nothing is drawn behind a card.
+  `GUI._set_recording_lock()` locks the editor with the Charts setup
+  button and ends edit mode.
 - The layout in effect is `DataCollector.chart_layout()`: `chart_set`, else
   `default_chart_layout()` (`charts.default_layout()` of the vibration
   channels). A spectrum chart averages `n_averages_for(spec)` frames. The
