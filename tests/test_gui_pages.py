@@ -8,7 +8,7 @@ transform shared with a spectrum of the same settings.
 import dearpygui.dearpygui as dpg
 import pytest
 
-from rev80 import gui_pages
+from rev80 import charts, gui_pages, splits
 from rev80.charts import ChartSet, ChartSpec, PageSpec
 from rev80.gui_charts import CARD_W, ChartsView
 from rev80.gui_pages import PLACEHOLDER_ROW_H, ROW_GAP, SizeWatch, columns_for, split_heights
@@ -118,20 +118,85 @@ def test_build_grid_calls_each_frame_in_row_major_order(ctx):
     seen = []
     with dpg.window():
         host = dpg.add_child_window()
-    rows = gui_pages.build_grid(host, '2 over 1', 800, lambda i, cell: seen.append(i))
+    grid = gui_pages.build_grid(host, charts.PRESET_TREES['2 over 1'], 800,
+                                lambda i, cell: seen.append(i))
     assert seen == [0, 1, 2]
-    assert [r for _, r in rows] == [1, 1]
-    heights = [dpg.get_item_configuration(r)['height'] for r, _ in rows]
+    (stack,) = grid.stacks
+    assert stack.ratios == (1, 1) and stack.container == host
+    heights = [dpg.get_item_configuration(r)['height'] for r in stack.rows]
     assert heights == split_heights(800, [1, 1])
+    assert [c.path for c in grid.columns] == [(0,)]
 
 
-def test_fit_rows_splits_a_new_height(ctx):
+def test_a_stack_inside_a_column_is_built_and_numbered_depth_first(ctx):
+    seen = []
+    tree = splits.Split(splits.H, (1, 3), (None, splits.Split(splits.V, (1, 1), (None, None))))
     with dpg.window():
         host = dpg.add_child_window()
-    rows = gui_pages.build_grid(host, '3 stacked 1:2:1', 0, lambda i, cell: None)
-    gui_pages.fit_rows(rows, 1000)
-    heights = [dpg.get_item_configuration(r)['height'] for r, _ in rows]
+    grid = gui_pages.build_grid(host, tree, 800, lambda i, cell: seen.append(i))
+    assert seen == [0, 1, 2]
+    (stack,) = grid.stacks
+    assert stack.path == (1,)
+    assert stack.container == grid.columns[0].cells[1]
+
+
+def test_fit_splits_each_stack_once_its_container_is_still(ctx, monkeypatch):
+    with dpg.window():
+        host = dpg.add_child_window()
+    grid = gui_pages.build_grid(host, charts.PRESET_TREES['3 stacked 1:2:1'], 0,
+                                lambda i, cell: None)
+    clock = iter([0.0, 1.0])
+    watch = gui_pages.SizeWatch(0.3, lambda: next(clock))
+    monkeypatch.setattr(dpg, 'get_item_rect_size', lambda item: [600, 1000])
+    gui_pages.fit(grid, watch, 'p1')
+    gui_pages.fit(grid, watch, 'p1')
+    heights = [dpg.get_item_configuration(r)['height'] for r in grid.stacks[0].rows]
     assert heights == split_heights(1000, [1, 2, 1])
+
+
+def test_a_dragged_row_gives_its_measured_ratios(ctx, monkeypatch):
+    with dpg.window():
+        host = dpg.add_child_window()
+    grid = gui_pages.build_grid(host, charts.PRESET_TREES['2 stacked'], 804,
+                                lambda i, cell: None)
+    rows = grid.stacks[0].rows
+    sizes = {rows[0]: [600, 300], rows[1]: [600, 500]}
+    monkeypatch.setattr(dpg, 'get_item_rect_size', lambda item: sizes.get(item, [600, 400]))
+    assert gui_pages.dragged(grid) == [((), (300.0, 500.0))]
+    assert gui_pages.dragged(grid) == []      # the new heights are the heights set
+
+
+def test_a_row_resized_with_its_container_is_not_a_drag(ctx, monkeypatch):
+    with dpg.window():
+        host = dpg.add_child_window()
+    grid = gui_pages.build_grid(host, charts.PRESET_TREES['2 stacked'], 804,
+                                lambda i, cell: None)
+    rows = grid.stacks[0].rows
+    sizes = {rows[0]: [600, 400], rows[1]: [600, 900]}   # the last row took the growth
+    monkeypatch.setattr(dpg, 'get_item_rect_size', lambda item: sizes.get(item, [600, 400]))
+    assert gui_pages.dragged(grid) == []
+
+
+def test_a_dragged_column_gives_its_measured_ratios(ctx, monkeypatch):
+    with dpg.window():
+        host = dpg.add_child_window()
+    grid = gui_pages.build_grid(host, charts.PRESET_TREES['2 side by side'], 800,
+                                lambda i, cell: None)
+    cells = grid.columns[0].cells
+    widths = {cells[0]: [700, 400], cells[1]: [300, 400]}
+    monkeypatch.setattr(dpg, 'get_item_rect_size', lambda item: widths[item])
+    assert gui_pages.dragged(grid) == [((), (700.0, 300.0))]
+
+
+def test_cell_padding_within_the_tolerance_is_not_a_drag(ctx, monkeypatch):
+    with dpg.window():
+        host = dpg.add_child_window()
+    grid = gui_pages.build_grid(host, charts.PRESET_TREES['main + side 3:1'], 800,
+                                lambda i, cell: None)
+    cells = grid.columns[0].cells
+    widths = {cells[0]: [742, 400], cells[1]: [242, 400]}   # 750:250 less 8 px padding
+    monkeypatch.setattr(dpg, 'get_item_rect_size', lambda item: widths[item])
+    assert gui_pages.dragged(grid) == []
 
 
 # ---------------------------------------------------------------------------

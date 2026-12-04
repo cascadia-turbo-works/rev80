@@ -38,6 +38,7 @@ class _Host:
         self._channel_colors = [(255, 0, 0, 255), (0, 255, 0, 255)]
         self.redraws = 0
         self._autoscale_pending = False
+        self.live = False
 
     @staticmethod
     def _tooltip(target, text, wrap=320):
@@ -50,6 +51,10 @@ class _Host:
 
     def _redraw(self):
         self.redraws += 1
+
+    def _live_data_on_screen(self):
+        # False: a test must never write the user's charts.yaml.
+        return self.live
 
 
 def _layout(*extra):
@@ -110,7 +115,8 @@ def view():
 
 def _tab_ids():
     """The page ids of the tabs, in order."""
-    tabs = dpg.get_item_children(ui.MAIN_CHART_TAB_BAR, 1)
+    tabs = [t for t in dpg.get_item_children(ui.MAIN_CHART_TAB_BAR, 1)
+            if dpg.get_item_type(t) == 'mvAppItemType::mvTab']
     return [page_id_of_tab(dpg.get_item_alias(t)) for t in tabs]
 
 

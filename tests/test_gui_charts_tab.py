@@ -378,24 +378,13 @@ def test_the_page_copy_is_split_again_once_measured(tab, monkeypatch):
     monkeypatch.setattr(dpg, 'get_item_rect_size', lambda item: [600, 500])
     tab.watch_sizes()
     tab.watch_sizes()
-    heights = [dpg.get_item_configuration(r)['height'] for r, _ in tab._preview_rows]
+    heights = [dpg.get_item_configuration(r)['height'] for r in tab._preview.stacks[0].rows]
     assert heights == gui_pages.split_heights(500, [1, 2, 1])
 
 
 # ---------------------------------------------------------------------------
 # Pane cards and the page controls
 # ---------------------------------------------------------------------------
-
-def test_eight_channels_reflow_into_lines_of_four(tab):
-    cfg = tab.collector.config
-    cfg.enabled_channels = list(range(8))
-    cfg.channel_roles = {}
-    tab.working = tab.working.replace_chart(tab.working.chart('c1').evolve(channels=(0,)))
-    tab.refresh()
-    lines = [dpg.get_item_parent(dpg.get_alias_id(ui.charts_row_ch('c1', ch))) for ch in range(8)]
-    assert len(set(lines[:4])) == 1 and len(set(lines[4:])) == 1
-    assert lines[0] != lines[4]
-
 
 def test_the_two_unit_combo_offers_both_choices(tab):
     items = dpg.get_item_configuration(ui.charts_row('c2', 'axes'))['items']
@@ -450,3 +439,43 @@ def test_an_add_button_adds_its_type(tab):
     dpg.get_item_callback(tag)(tag, None, dpg.get_item_user_data(tag))
     assert len(tab.working.charts) == n + 1
     assert tab.working.charts[-1].chart_type == 'envelope'
+
+
+def _chips(tab, n):
+    cfg = tab.collector.config
+    cfg.enabled_channels = list(range(n))
+    cfg.channel_roles = {}
+    tab.refresh()
+    return [dpg.get_alias_id(ui.charts_row_ch('c1', ch)) for ch in range(n)]
+
+
+def _cell(chip):
+    """(row, column) of a chip in its table."""
+    row = dpg.get_item_parent(chip)
+    table = dpg.get_item_parent(row)
+    return dpg.get_item_children(table, 1).index(row), dpg.get_item_children(row, 1).index(chip)
+
+
+def test_eight_channel_chips_are_two_columns_of_four_top_to_bottom(tab):
+    chips = _chips(tab, 8)
+    assert {dpg.get_item_type(c) for c in chips} == {'mvAppItemType::mvSelectable'}
+    assert [_cell(c) for c in chips] == [(0, 0), (1, 0), (2, 0), (3, 0),
+                                         (0, 1), (1, 1), (2, 1), (3, 1)]
+    table = dpg.get_item_parent(dpg.get_item_parent(chips[0]))
+    assert dpg.get_item_configuration(table)['policy'] == dpg.mvTable_SizingStretchSame
+
+
+def test_four_channel_chips_are_one_column(tab):
+    assert [_cell(c) for c in _chips(tab, 4)] == [(0, 0), (1, 0), (2, 0), (3, 0)]
+
+
+def test_channel_chips_are_1_5_lines_high_with_a_gap_and_the_channel_colour(tab):
+    from rev80 import icons
+    from rev80.gui_charts_tab import CHIP_H
+    chips = _chips(tab, 5)
+    assert CHIP_H == round(1.5 * icons.FONT_SIZE)
+    assert {dpg.get_item_configuration(c)['height'] for c in chips} == {CHIP_H}
+    table = dpg.get_item_parent(dpg.get_item_parent(chips[0]))
+    assert dpg.get_item_theme(table) == dpg.get_alias_id('CHIP_TABLE_THEME')
+    # Selected, the chip fills in its channel colour.
+    assert dpg.get_item_theme(chips[0]) == tab._check_theme(0)

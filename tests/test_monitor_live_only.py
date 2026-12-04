@@ -47,6 +47,9 @@ class _FakeCollector:
 class _NullCharts:
     """ChartsView with no widgets."""
 
+    def __init__(self):
+        self.editor = _NullCharts.__new__(_NullCharts)
+
     def __getattr__(self, name):
         return lambda *a, **k: None
 

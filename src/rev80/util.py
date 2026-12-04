@@ -628,6 +628,27 @@ class UI_Elements:
         """The frame container that holds a pane (a chart or a summary)."""
         return f'PANE_{cid}'
 
+    # ── The page editor of the main window (gui_page_editor).
+    NEW_PAGE_BUTTON    = 'NEW_PAGE_BUTTON'     # the "+" tab: a new page
+    PAGE_NAME_HANDLERS = 'PAGE_NAME_HANDLERS'  # a page-name edit is done
+    EDIT_LAYOUT_BUTTON = 'EDIT_LAYOUT_BUTTON'  # the "Edit layout" tab: edit mode
+    EDIT_LAYOUT_THEME  = 'EDIT_LAYOUT_THEME'   # its warning colour in edit mode
+
+    @staticmethod
+    def frame_card(cid: str) -> str:
+        """The container of a pane's chart card, beside the pane, in edit mode."""
+        return f'FRAME_CARD_{cid}'
+
+    @staticmethod
+    def page_field(pid: str, what: str) -> str:
+        """A control of a page's settings row: 'name', 'preset', 'remove', 'note'."""
+        return f'PAGE_{pid}_{what.upper()}'
+
+    @staticmethod
+    def frame_control(pid: str, frame: int, what: str) -> str:
+        """A control of a frame header: 'select', 'split_h', 'split_v', 'close'."""
+        return f'PAGE_{pid}_FRAME_{frame}_{what.upper()}'
+
     @staticmethod
     def summary_grid(cid: str) -> str:
         """The table of the cards of a summary pane."""
