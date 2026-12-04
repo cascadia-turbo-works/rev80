@@ -414,9 +414,120 @@ numbers for each change.
 | R76 | Dec 2026 | The default screen shows no crest factor, kurtosis or numeric overall: the default layout has no summary pane. These are the first indicators of early bearing damage | 🔲 TODO — for later (owner, 2026-12-02). Found in the vibration review of R75. The monitor alarms still run; the risk is to the display only. Options: a summary pane in the default layout, or the values in the trend legend or title |
 | R77 | Dec 2026 | Trend every shaft-speed reading. Today a reading with quality 'inconsistent' or 'unsteady' has an RPM but is not trended, so the RPM trend cannot show a startup, a coastdown or a load change. Keep the quality flags, and store and trend the value with its flag | 🔲 TODO — owner request 2026-12-02; not on `feat/chart-pages`. This changes a documented rule (CLAUDE.md, "Tachometer channels": only a usable reading reaches the RPM trend). Open: does the speed gate, the baseline and the alarms keep the usable-only rule (recommended), and how does the trend show a flagged point (for example a different marker)? Update CLAUDE.md, README "Tachometer" and CONTRIBUTING E14 with the change |
 | R78 | Dec 2026 | Make the chart cards of the Charts tab easy to tell apart: a small picture of the chart type, or a colour swatch for each chart type, at the front of each card | 🔲 TODO — owner idea 2026-12-02. The cards look alike. A checkbox click rebuilds the table, and in a small dialog the scroll can then show another card, so an edit can go to the wrong chart |
+| R79 | Dec 2026 | Remote access to a headless session over a WebSocket link: a remote user connects to a running `rev80 headless`, views live results (spectra, waveforms, trends, result cards, tachometer, monitor status and alarms) and changes the configuration, with low-latency interaction. Replaces the RDP/VNC access that is used in the field today. Authenticated and encrypted (`wss://`); one controlling client, other clients view only; configuration changes follow the same locks as the GUI during a recording | 🔲 TODO — owner request 2026-12-03. Send results, not pixels: the client draws, so zoom, cursors and tab changes need no round trip. Prerequisites: a thread-safe way to read results out of `DataCollector` (R59), since a server thread must not read the cache directly; the headless sensor assignment (R73), else a remote client sees `mV` only; one anomaly-hook builder (R58), so a remote configuration change does not add a third copy. dearpygui can be the client toolkit on an x86-64 PC, but `gui.py` calls `DataCollector` directly about 250 times and runs the analysis on its render thread, so it cannot attach to a remote engine without a large refactor. dearpygui cannot run in a browser, and has no ARM wheel for the Pi. Bandwidth: to be measured; a displayed spectrum decimated to the plot width is a few kB per channel and frame |
 | — | Future | Proximity probe support | ✅ Done — scope sensor with EU in displacement units |
 | — | Future | Web portal for data sharing | ❌ Abandoned |
 | — | Future | MCC DAQ tooling (USB-1608FS-Plus) | ❌ Abandoned — the PicoScope replaces the DAQ for all current use cases |
+
+---
+
+## Roadmap
+
+The roadmap gives the priority and the order of the open requirements. The
+Requirements Tracker above gives their status. When a requirement closes,
+update its tracker row; remove it from the roadmap only when its milestone
+closes.
+
+> **Status:** Proposed 2026-12-03. The owner has not confirmed the priority.
+
+### Work-in-progress limits
+
+These rules prevent long-lived parallel branches and the merges that they
+cause.
+
+1. **One milestone is open at a time.** Only M9 (small hygiene items) can
+   run beside it.
+2. **One feature branch and one fix branch at a time.** Start each branch
+   from `develop`, not from another feature branch.
+3. **A branch merges to `develop` before the next branch starts.** Update
+   its tracker row in the same merge.
+4. **A new idea goes to the tracker, not to a branch.** Add it as
+   🔲 TODO with the milestone "unplanned". It starts only when it is in an
+   open milestone.
+5. **Merge `develop` into an open branch at least once each week.** A branch
+   that is open for more than 2 weeks is split or stopped.
+6. **Delete a branch after its merge,** local and on GitHub.
+
+### Priority rules
+
+1. Work in progress closes first. A half-done change is a risk on every
+   branch.
+2. Data that is lost or wrong cannot be fixed later. Unattended reliability
+   and measurement validity come before features.
+3. A requirement comes after the requirements that it depends on.
+4. File-layout changes go into one release, so each file type changes its
+   version once. Each version change also needs `rev80 convert-0x` or a new
+   converter.
+
+### Milestones
+
+| Milestone | Goal | Requirements, in order | Depends on | Done when |
+|---|---|---|---|---|
+| M1 | Close the work in progress | R70, R67, R68 | — | `feat/plot-setup` is merged to `develop` and released as 1.0.0. Device-loss recovery is verified by physical unplug in headless on a PC and on a Pi. No other feature branch is open |
+| M2 | Unattended headless is safe | R52, R56, R62, R65, R53, R73, R60, R54, R57 | M1 | A 7-day headless run on a Pi 3 with unplugs ends with a readable session, the device closed and no OOM kill |
+| M3 | Measurement validity | R47, R40, R45, R77, R63 | M1 | Settling time, sensor-fault thresholds and the speed-drift limit are measured on hardware and recorded in CONTRIBUTING.md, section 5. R77 changes a documented tachometer rule: update CLAUDE.md with it |
+| M4 | One file-format change | R51, R69, R38 | M3 (R47 adds a frame flag, R77 stores a flag on each RPM point) | Measurement and session files change version once, with a converter for the previous version |
+| M5 | Thread safety and one code path | R59, R50, R58, R61 | M2 | `DataCollector` has a stated thread contract. One anomaly-hook builder. `gui.py` is split |
+| M6 | Remote access | R79 | M2 (R52, R73), M5 (R59, R58) | A remote client configures and views a headless session on a Pi over `wss://`, with latency and bandwidth measured on a field link |
+| M7 | Alarms and standards | R71, R39, R34, R42 (alarm part) | M5 (R58) | Triggers are one configurable table. The spectral trigger works on band RMS or is removed. ISO 20816 zones show and alarm |
+| M8 | GUI layout and analysis features | R76, R74, R78, R72, R6, R41 (envelope trend), R46, R36 | M5 (R61) for the GUI items; M7 for alarms on the envelope line | Each item closed in the tracker |
+| M9 | Release hygiene and documentation | R55, R37, R22 | — | Can run beside any milestone |
+
+### M1 in detail: wrap `feat/plot-setup` as 1.0.0
+
+**Scope is frozen from 2026-12-03.** Release 1.0.0 is the work on the
+branch now: R70 (charts, data files 6 and 7, `convert-0x`), R33 and R75
+(chart pages, units from the channel), R24 (waterfall), and one peak
+threshold and count. Every new idea from now on goes to the tracker as
+"unplanned". R74, R76 and R78 are not in 1.0.0. `feat/fullscreen-dialog-bounds`
+(open maximized, dialog at proportional bounds) is open: merge it in step 2
+or close it.
+
+Two branches from `feat/plot-setup` are open on another computer:
+
+- `feat/rpm-trend-quality` (R77): done, waits for a live test. It adds
+  `rpm_p10`, `rpm_p90` and `quality` to `/tach_trend` in measurement
+  files of version 6. Version 6 is not released yet. **Decision needed:**
+  put R77 in 1.0.0, or move it after 1.0.0 with a version bump to 7 in M4.
+- `feat/r47-settling` (R47): in progress, no file-layout change. Park it
+  until M3.
+
+No other branch joins 1.0.0. A defect found in the steps
+below is fixed on the branch; a change of behaviour is not.
+
+1. **Release 0.1.5 first.** README.md tells users to open 0.x files with
+   0.1.5, and no `v0.1.5` tag exists. Tag `develop` before the 1.0.0
+   merge, or change that instruction (plot-setup plan, step R3).
+2. **Inventory.** List each behaviour change since `develop` in
+   `doc/CHANGELOG.md`, with the requirement number. The branch has
+   46 commits and 63 changed files on `develop`.
+3. **Automatic tests.** Ruff and the full suite pass on x86-64 and on
+   the Pi. The hardware tests pass with AWG loopback on channel A.
+4. **Reviews.** Vibration-engineer review of the measurement-path changes
+   (peak threshold and count, units from the channel, waterfall).
+   Technical-writer audit of README.md, CONTRIBUTING.md and CLAUDE.md.
+5. **Manual GUI test on a PC with a scope.** Use a written checklist: each
+   chart type, chart pages, the Charts tab, save and load of a measurement,
+   a session browse, `convert-0x` on a 0.x file, device unplug, and a
+   2-hour Monitor Mode recording.
+6. **Headless test on the Pi.** A 24-hour session with a tachometer. The
+   GUI opens the session, and its trend equals the live status.
+7. **Merge and release.** Merge to `develop`, then `main`. Tag `v1.0.0`.
+   Check the draft release (wheel, installer, PDFs).
+8. **Clean up.** Delete the merged branches (`fix/chart-axes-on-rebuild`,
+   `fix/clear-cache-on-stream-start`, and `feat/plot-setup`). Delete `fix/ci-picosdk`: it has no
+   commit that is not on `develop`.
+
+R76 is first in M8: crest factor and kurtosis are early bearing-damage
+indicators, and the default screen does not show them.
+
+### Decision before M5: rewrite or refactor
+
+M5 and M6 change the architecture of the GUI and of `DataCollector`. A
+ground-up rewrite (requirements document of 2026-12-03, Claude Docs) would
+replace that work. Decide between the rewrite and the refactor before M5
+starts. M1 to M4 are necessary in both cases: they fix data that users record
+now, and their measurements become the evidence for a rewrite.
 
 ---
 
