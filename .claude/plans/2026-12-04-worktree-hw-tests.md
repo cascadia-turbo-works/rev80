@@ -122,3 +122,27 @@ W3.2 with no other rev80 process. Same results.
 - W1.7: owner (Runout tab and Capture button on screen).
 
 Scripts: `w1_block_edge.py`, `w1_rec.py` in the scratchpad.
+
+### W2. `feat/r47-settling` (2026-12-04)
+
+- W2.1: ruff clean; 1686 passed, 8 skipped. W2.2: 26 of 27 (the set-up
+  failure, since fixed on `feat/plot-setup`).
+- `scripts/settling-probe` has `--channel`, `--sensor-mv-per-g` and
+  `--save-first` (owner: use a flag).
+- W2.3, loopback, band 10-1000 Hz, 1 s frames, 5 starts, 500 mV/g scaling:
+  10 mVpp 500 Hz + 0.5 V: g frame 0 within ±0.4 %; velocity is noise.
+  0 V + 0.5 V: velocity frame 0 +21 % median on a 0.011 mm/s floor
+  (about 0.003 mm/s); frames 1-9 scatter up to ±39 % (one transform).
+- W2.4, sensor on B, running machine: frame 0 g within ±2 %, velocity +2
+  to +4 %; frame 1 within 1 %. Run 2: the machine level changed during
+  the run.
+- W2.5 (range change, coupler power-up, cable reconnect): not done.
+
+## Merges (2026-12-04, owner: "if no issues, merge")
+
+- `feat/r47-settling` and `feat/rpm-trend-quality` merged into
+  `feat/plot-setup`; 1804 passed offline.
+- `feat/continuous-buffer` is release 2.0 work, and PROGRESS freezes the
+  1.0.0 scope. Its merge is on `merge/plot-setup-with-continuous-buffer`
+  (1846 passed offline), not on `feat/plot-setup`, until the owner decides.
+- Hardware tests on the merged branch: not run; a rev80 GUI held the scope.
