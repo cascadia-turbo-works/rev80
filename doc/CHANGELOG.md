@@ -9,6 +9,35 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### feat/plot-setup — fix: the tachometer flags a speed change of 1 % (R63, 2026-12-04)
+
+#### Fixed
+- **A shaft speed change was flagged `unsteady` only at about 2 %, not at
+  the documented 1 %.** The drift value was half the speed change over the
+  frame. Measured with an AWG speed ramp on a 4824A. The drift value is
+  now the speed change over the frame, and the limit stays 1.0 %. Drift
+  values in files written before this change are half the change.
+
+### feat/plot-setup — fix: the overall at the band edges (R35, 2026-12-04)
+
+#### Fixed
+- **A tone at the lower band edge read up to 8.7 dB low on hardware.** The
+  scope samples about 320 ppm slow, so the spectral line of the band edge
+  fell just below it and the overall left it out. The simulator runs at the
+  exact rate and did not show it.
+- **A tone on either band edge read 1 to 2 dB low**, because the overall
+  cut the part of its spectral line outside the edge.
+
+#### Changed
+- The overall keeps one spectral line outside each band edge. A tone one
+  line outside the band now counts at about −2 dB; three lines outside it
+  is below −30 dB.
+- The high-pass loses 0.45 dB at the band edge, not 0.92 dB: the knee
+  moves from 0.834 to 0.757 × the edge (7.57 Hz for a 10 Hz edge).
+- Result on a 4824A, band 10 to 1000 Hz: a 10 Hz tone reads −0.55 dB (was
+  −8.73 dB) and a 1000 Hz tone −0.10 dB (was −2.04 dB). Both are now inside
+  the ±10 % of ISO 2954.
+
 ### feat/plot-setup — R80: edit the chart layout on the main window (2026-12-03)
 
 #### Added
@@ -20,10 +49,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **Custom layouts.** A page is not limited to the presets. A layout that
   you split, close or drag is saved as `custom`.
 - **Drag a frame edge** to change its size, in or out of edit mode. Rev80
-  keeps the new ratios. During a Monitor Mode recording, a drag is not
-  kept.
+  keeps the new ratios.
 - With a device connected, each edit is saved to `charts.yaml` at once.
-  A Monitor Mode recording ends edit mode.
+- You can edit the layout during a Monitor Mode recording. The recording
+  gets every frame, and its session file keeps the layout from its start.
 
 #### Changed
 - Layout format (`charts.yaml`, and the layout in measurement files 6 and
@@ -331,6 +360,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   and 13.2 s after the loss; quit after an idle loss exits cleanly. Before
   the fix the same PC crashed in the driver close call twice on
   2026-10-15.
+- Verified in headless on the same PC by physical unplug (2026-12-04): a
+  loss during a stream recovered 8.8 s after the loss, and the first
+  capture after it is flagged degraded. An unplug with no replug and
+  `device_wait_s: 60` exits with code 3 after 60 s, and the session file
+  reads back.
 
 ## [0.1.4] - 2026-09-30
 

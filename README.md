@@ -30,8 +30,10 @@ conditions. Read these limits before you act on a number:
 - A frame with ADC **overflow** (clipping) or a **degraded** USB stream is
   shown with a flag, but it is not trended, averaged or used for alarms. See
   [Frames that are not used](#frames-that-are-not-used).
-- Nothing above F_max is shown or measured. Below the high-pass band edge,
-  the response falls off. See [F_max, bin size, frame length and lines](#f_max-bin-size-frame-length-and-lines).
+- Nothing above F_max is shown. The overall keeps one spectral line past
+  each band edge, so that a line on the edge is measured in full: a tone
+  one line outside the band still counts (about −2 dB), three lines outside
+  it is below −30 dB. Below the high-pass band edge, the response falls off. See [F_max, bin size, frame length and lines](#f_max-bin-size-frame-length-and-lines).
 - A missing reading shows as `--`, never as `0`. See
   [Missing readings](#missing-readings----not-0).
 - Each accuracy figure has a measurement method and conditions. Some were
@@ -349,7 +351,7 @@ Charts tab to add one.
 
 The frames fill the page in the ratios of the layout. Drag a frame edge to
 change its size. Rev80 keeps the new ratios, and the layout becomes
-`custom`. During a Monitor Mode recording, Rev80 does not keep a drag.
+`custom`.
 
 **Edit the layout on the main window.** Click **Edit layout** (the last
 tab) or press `Ctrl+L`. Click **Done editing** or press `Ctrl+L` again to
@@ -366,8 +368,12 @@ stop. In edit mode:
 
 A layout that is not a preset is `custom`. No pane is lost: a pane that
 leaves its frame stays in every pane list. With a device connected, each
-edit is saved to `charts.yaml`. Edit mode is not available during a
-Monitor Mode recording.
+edit is saved to `charts.yaml`.
+
+You can edit the layout during a Monitor Mode recording. The layout
+changes only what the main window shows. The recording continues and
+gets every frame. The session file keeps the layout from the start of
+the recording.
 
 A channel that a chart cannot show has an empty series. Its legend label
 gives the reason, for example "Ch C: a third unit (mm P-P); the chart has
@@ -574,13 +580,14 @@ also type **min** and **max Hz**. The band is always clipped to F_max.
 **Highpass** (default on, 10 Hz) removes DC and drift. The value is the
 **band edge**: the lowest frequency where the response is still in
 tolerance. It is not the −3 dB **knee**. Rev80 puts the knee of the
-4th-order Butterworth filter at 0.834 × the edge (8.34 Hz for a 10 Hz edge).
-The design response at the edge is −0.915 dB (about −10 %). ISO 2954 names
-10 Hz as the bottom of the declared band.
+4th-order Butterworth filter at 0.757 × the edge (7.57 Hz for a 10 Hz edge).
+The design response of the filter at the edge is −0.45 dB (about −5 %).
+ISO 2954 names 10 Hz as the bottom of the declared band.
 
-> **Caution:** Measured with AWG loopback on a PicoScope 4424A (2026-08-29),
-> the response at 10 Hz was −1.05 dB, about 11.4 % low. That is outside a ±10 % tolerance.
-> Measure lines near the band edge with care.
+Measured with AWG loopback on a PicoScope 4824A (2026-12-04), band 10 Hz to
+1000 Hz, 1 Hz lines: a tone at 10 Hz reads −0.55 dB (about 6 % low) and at
+1000 Hz −0.10 dB. From 11 Hz to 990 Hz the overall is within −0.3 dB. A
+tone at 9 Hz, one line below the band, reads −1.9 dB; at 8 Hz −10.2 dB.
 
 ### Spectral averaging
 
@@ -728,7 +735,7 @@ cannot be released, and the safe number is not measured yet.
 | End-to-end amplitude | Within about 1.6 % | Calibrated shaker, 0.1 in/s at 191 Hz, 100 mV/g sensor | Date and scope not recorded. Sensor calibration data is not stored with a measurement (tracked as R38 in [doc/PROGRESS.md](doc/PROGRESS.md)). |
 | Anti-alias stopband | −111.7 dB worst case | Calculated through the filter code, no hardware | 2026-08-29 |
 | Achieved raw rate | 25591.81 Hz, −320 ppm from 25600 Hz | PicoScope 4824A, s/n 13290/0013 | 2026-09-11. The frequency axis uses the achieved rate. |
-| High-pass at the band edge | −1.05 dB at 10 Hz (design −0.915 dB) | AWG loopback, PicoScope 4424A | 2026-08-29 |
+| Overall at the band edges | −0.55 dB at 10 Hz, −0.10 dB at 1000 Hz (band 10 to 1000 Hz); within −0.3 dB from 11 to 990 Hz | AWG loopback, PicoScope 4824A | 2026-12-04, 1 Hz bins |
 | Tach signal floor | Idle input span up to 42.5 mV; threshold 1000 mV | PicoScope 4424A, ±20 V range | Raw rate 41666.5 Hz, 2026-09-01 |
 
 For the measurement tables and the rejected alternatives, read CONTRIBUTING.md,
@@ -851,7 +858,7 @@ fault: you can set up the tach on a machine that does not turn.
 | `no_signal` | Span below **Min ampl.** | `--` |
 | `too_few_edges` | Less than 2 revolutions in the frame | `--` |
 | `inconsistent` | Interval spread above 25 %: a missing or extra edge | Yes |
-| `unsteady` | Speed change above 1.0 % inside the frame (limit set from simulation only) | Yes |
+| `unsteady` | Speed change above 1.0 % over the frame (verified with an AWG speed ramp on a 4824A) | Yes |
 
 > **Caution:** An `inconsistent` or `unsteady` reading still shows a speed.
 > Rev80 does not use it for the speed gate or the shaft-speed trend. Read

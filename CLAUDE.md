@@ -100,7 +100,8 @@ chain, stage by stage". The facts that an agent gets wrong most often:
   summary. The main window edits the pages in edit mode
   (`gui_page_editor`, Ctrl+L), with the Charts-tab card in each frame
   (`gui_frame_cards`): each edit saves `charts.yaml` only with a device
-  connected, and a recording ends edit mode. **The channel
+  connected. A recording does not lock the editor: the layout is
+  display only, and the session keeps its start layout. **The channel
   sets the unit and mode** (Channels tab, the record view); a chart has
   none. Every series and summary card is its channel's record view; an
   envelope series is the sensor quantity in the channel's mode. A chart
@@ -166,15 +167,18 @@ section 5, under the title given.
 ### Measurement chain
 
 - **`highpass_fc` is the declared lower band edge, not the -3 dB knee.**
-  `highpass_knee_hz()` puts the knee at 0.834 x the edge (order 4). A filter
-  designed at the edge reads 29 % low there. "E8.3. Knee below the band edge".
+  `highpass_knee_hz()` puts the knee at 0.757 x the edge (order 4, -0.45 dB
+  at the edge). A filter designed at the edge reads 29 % low there. "E8.3. Knee below the band edge".
 - **The high-pass is stateful in `receive_data` only.** `filter_block(...,
   stateful=True)` must run once for each frame, in order. Replay seeds the
   state from the block mean. "E8.1. Stateful filter", "E8.2. Seed from the
   block mean".
 - **The overall is measured over the declared band** (`config.band`) from one
   Hann-tapered, band-masked transform, for all five integration orders,
-  order 0 included. "E9. Tapers for integration", "E10. Band RMS".
+  order 0 included. The mask keeps one guard bin outside each edge and
+  compares bin centres with a half-bin margin, so it does not depend on the
+  clock error of the achieved rate. "E9. Tapers for integration", "E10. Band
+  RMS".
 - **Average in the power domain**: mean of |X|^2, square root at the end.
   An average of magnitudes reads about 11 % low on a noise floor and looks
   correct on a tone.
