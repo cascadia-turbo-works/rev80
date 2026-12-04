@@ -247,8 +247,7 @@ unit from the calibration certificate.
 
 ## The GUI
 
-This section describes the controls. The labels come from the source code
-(`src/rev80/gui.py`).
+This section describes the controls.
 
 ### Main window
 
@@ -270,12 +269,14 @@ change the split.
 **Right pane (charts):**
 
 One tab for each page of the chart layout. A page is split into frames by
-its preset (for example `3 stacked 1:2:1` or `2x2`), and each frame shows
-one pane: a chart or a summary. **Charts**, on the Channels card beside
-**Sensor**, opens the Charts tab of the configuration dialog. Each channel
-sets its own unit and amplitude mode (**Unit** and **Amplitude** on the
-Channels tab, the record unit). Every chart and every summary card shows the
-channel in that unit and mode, and Rev80 stores and trends it.
+its layout (a preset such as `3 stacked 1:2:1` or `2x2`, or `custom`), and
+each frame shows one pane: a chart or a summary. Edit the pages on the main
+window (see "Edit the layout on the main window", below) or in the Charts
+tab. **Charts**, on the Channels card beside **Sensor**, opens the Charts
+tab of the configuration dialog. Each channel sets its own unit and
+amplitude mode (**Unit** and **Amplitude** on the Channels tab, the record
+unit). Every chart and every summary card shows the channel in that unit
+and mode, and Rev80 stores and trends it.
 
 A chart shows at most two units. A unit includes the amplitude mode on a
 Spectrum, a Trend or an Envelope chart: `g 0-P` and `g RMS` are two units.
@@ -288,10 +289,7 @@ Spectrum, a Trend or an Envelope chart: `g 0-P` and `g RMS` are two units.
 
 A Trend with **Shaft speed** has the shaft speed on one more y axis.
 
-The frames fill the page. Rev80 splits the page height by the preset ratios
-and splits it again 0.3 s after the window size stops changing. Drag the
-lower edge of a row, or a column border, to change a split; the next window
-resize resets it. An empty frame says how to fill it.
+The pane types are:
 
 - **Time waveform**: the band-limited waveform in the unit of each channel.
 - **Spectrum**: the amplitude spectrum from 0 Hz to F_max, with a 1x
@@ -319,30 +317,21 @@ resize resets it. An empty frame says how to fill it.
   - A bar below the trend that selects the region of interest. Drag its
     edges to set the start and the end; drag its middle to move it.
     **Latest frames** selects the latest frames again, and the region
-    then follows the cache as frames arrive. A region holds at most the
-    frames that draw in a quarter of the frame period, so the screen
-    keeps up with the data. Rev80 measures the draw time while it runs:
-    the limit depends on the channels, the bins and the PC. The note
-    above the trend shows the limit. When a drag makes the region too
-    long, the edge that you did not drag stays and the other edge moves.
+    then follows the cache as frames arrive.
   - One waterfall plot for each channel, in the channel's record unit and
     mode. The y axis is the frame time in seconds, the same time as the
-    trend. The latest frame is at the top and at the back; each row hides
-    the rows behind it. Each row is coloured by amplitude on a jet scale
-    (dark blue, blue, cyan, yellow, red, dark red) from 0 to the peak of
-    the region, in 12 levels. A segment between two spectrum lines takes
-    the colour of its higher end.
+    trend. The latest frame is at the top and at the back. The colour of
+    a row shows the amplitude, from 0 to the peak of the region.
 
-  The trend takes one quarter of the height, the waterfalls three
-  quarters. The largest amplitude in the region is three frame periods
-  high. The crosshair y value is a time, not an amplitude: read the
-  amplitude against the scale bar at the right (a round value, for
-  example "0.5 g 0-P; red 0.986": the bar, then the amplitude of the top
-  colour). An overload or degraded frame is a grey row with
-  no fill, and it does not set the scale. A region shows at most 64
-  frames. The
-  vertical line is the shaft rate (1x) of the displayed frame. A
-  waterfall holds at most two units, one for each y axis of its trend.
+  A region shows at most 64 frames, and at most the frames that Rev80 can
+  draw in a quarter of the frame period. Rev80 measures the draw time
+  while it runs, so the limit depends on the channels, the bins and the
+  PC. The note above the trend shows the limit. The crosshair y value is
+  a time, not an amplitude: read the amplitude against the scale bar at
+  the right. An overload or degraded frame is a grey row, and it does not
+  set the scale. The vertical line is the shaft rate (1x) of the
+  displayed frame. A waterfall holds at most two units, one for each y
+  axis of its trend.
 - **Summary**: one result card for each channel. A card shows its channel
   in the channel's record unit and mode, so channels with different units
   can be on one summary. Each card has the **Overall**, **Crest** and
@@ -351,14 +340,34 @@ resize resets it. An empty frame says how to fill it.
   count ("averaging N of M frames") when the summary averages, and the peak
   table. Crest factor and kurtosis are never averaged. With averaging off,
   a card shows the record result of the frame: the values that a monitor
-  recording stores. The cards fill the pane in as many columns as whole
-  cards fit, from one column in a narrow pane to one row in a wide pane.
-  When there are more cards than the height holds, the pane scrolls.
+  recording stores.
 
 The default layout is one page, **View 1**, `3 stacked 1:2:1`: a Time
 waveform, a Spectrum and a Trend, with all vibration channels. Each chart
 shows a second unit on a **Second y axis**. It has no Summary pane; use the
 Charts tab to add one.
+
+The frames fill the page in the ratios of the layout. Drag a frame edge to
+change its size. Rev80 keeps the new ratios, and the layout becomes
+`custom`. During a Monitor Mode recording, Rev80 does not keep a drag.
+
+**Edit the layout on the main window.** Click **Edit layout** (the last
+tab) or press `Ctrl+L`. Click **Done editing** or press `Ctrl+L` again to
+stop. In edit mode:
+
+- **+** adds a page.
+- The row at the top of a page sets its name and its layout, and removes
+  the page.
+- Each frame has a pane list and three buttons: **Split horizontal** (a
+  new frame to the right), **Split vertical** (a new frame below) and
+  **Close**. Select a pane in the list, or "New:" and a pane type to make
+  a new pane. Each frame shows the settings of its pane in place of the
+  plot.
+
+A layout that is not a preset is `custom`. No pane is lost: a pane that
+leaves its frame stays in every pane list. With a device connected, each
+edit is saved to `charts.yaml`. Edit mode is not available during a
+Monitor Mode recording.
 
 A channel that a chart cannot show has an empty series. Its legend label
 gives the reason, for example "Ch C: a third unit (mm P-P); the chart has
@@ -367,8 +376,7 @@ checked, or in the default layout with three units. Rev80 never shows mV on
 an engineering-unit axis. A note at the top of the pane lists the channels
 of the chart that it cannot show.
 
-Only the panes on screen are drawn and computed on each frame. When you
-select a tab, Rev80 draws its panes at once from the frame on screen.
+Rev80 draws and computes only the panes on screen.
 
 ### Configuration dialog
 
@@ -379,7 +387,7 @@ once, and starts the stream again if it was running.
 | Tab | Controls |
 |---|---|
 | Device | Detected devices, **Connect** / **Disconnect**, refresh. |
-| Channels | One card for each channel. Header: **Enable**, the colour swatch and the name (grey when the channel is off). Panes: **Name**, **Input** (coupling AC/DC above range ±10 mV to ±20 V), **Sensor**, **Unit**, **Amplitude** (RMS, 0-P, P-P). A tachometer channel shows read-only. |
+| Channels | One card for each channel. Header: **Enable**, the channel colour and the name. Panes: **Name**, **Input** (coupling AC/DC above range ±10 mV to ±20 V), **Sensor**, **Unit**, **Amplitude** (RMS, 0-P, P-P). A tachometer channel shows read-only. |
 | Tachometer | **Channel**, **Polarity**, **Threshold** (adaptive/fixed), **Level (mV)**, **Min ampl. (mV)**, **Rate units**, **Reflector (mm)**, **Pulses/rev**, **Start**/**Stop**, and a live plot of the tach signal. See [Tachometer](#tachometer). |
 | Charts | The chart layout: the panes (charts and summaries) and the pages. See [Charts tab](#charts-tab). |
 | Sensors | **Sensor Library** list, **Add**, **Delete**. For the selected sensor: **Name**, **Source EU**, **Sensitivity (mV/eu)**, **Notes**. |
@@ -395,15 +403,14 @@ Settings with no widget are in the YAML files only. See
 The Charts tab sets which channels show on which pane, and where each pane
 is. The channel sets the unit (Channels tab). It has two sub-tabs.
 
-**Charts** has one card for each pane. The card backgrounds alternate, so
-each card is distinct. The header has the type (Time waveform, Spectrum,
+**Charts** has one card for each pane. The header has the type (Time waveform, Spectrum,
 Trend, Envelope, Orbit, Waterfall or Summary), the **Name** (the plot title, and the name
 in the frame lists) and the remove button. The last pane cannot be
 removed. Below the header are three panes:
 
 | Pane | Content |
 |---|---|
-| Channels | One checkbox for each vibration channel, in the channel colour, four to a line. An Orbit chart has an **X** and a **Y** channel and **Swap**. |
+| Channels | One button for each vibration channel. Click it to select or deselect the channel; a selected channel shows in the channel colour. An Orbit chart has an **X** and a **Y** channel and **Swap**. |
 | Units | The units of the checked channels, one line each (at most two). A Summary shows "Record unit": each card uses its channel's record unit and mode. |
 | Options | Stacked. Time waveform, Spectrum, Trend and Envelope: **Two units**, **Subplots** or **Second y axis**. Trend: **Shaft speed** on its own y axis, and the tachometer channel. Spectrum and Summary: **Average**, the number of frames, and the time that they cover. |
 
@@ -414,14 +421,17 @@ where it went. A new chart has every vibration channel, in channel order,
 up to two units: the channels of a third unit are not checked. A new
 Summary has every vibration channel.
 
-**Pages** edits the pages, in the order of the main-window tabs:
+**Pages** edits the pages, in the order of the main-window tabs. The main
+window edits them too, and it can also split and close frames. A `custom`
+page shows `custom` as its preset here; a preset that you select replaces
+its layout.
 
-- Left: the page list. Below it, four small buttons: add an empty page,
-  remove the selected page, move it up, move it down. The last
-  page cannot be removed.
+- Left: the page list, and the buttons that add an empty page ("View n"),
+  remove the selected page, and move it up or down. The last page cannot
+  be removed.
 - Right: the **Name** of the selected page, its **Layout preset**, and a
-  copy of the page at the same ratios. Each frame has a list: "(empty)" and every pane by name and
-  type.
+  copy of the page at the same ratios. Each frame has a list: "(empty)"
+  and every pane by name and type.
 - Below: "Not on a page", the panes that are in no frame. They are kept,
   with their settings, but not shown.
 
@@ -430,18 +440,18 @@ Three rules keep the panes:
 - A pane is in one frame at most. Select a placed pane for another frame
   and it moves; its old frame becomes empty. The status line says so.
 - Nothing is lost. A preset with fewer frames, a removed page, or a pane
-  put over another sends the panes that no longer have a frame to "Not on
-  a page". The status line names them.
+  put over another sends the panes that lose their frame to "Not on a
+  page". The status line names them.
 - A new pane goes to the first empty frame of the selected page.
 
-When the checked channels of a chart have two units, the checkbox of a
-channel with a third unit is disabled, and its tooltip gives the reason.
-Uncheck a channel to free a unit. A checked channel can always be
-unchecked. An Orbit and a Summary have no unit limit. A tachometer channel is never a series;
-select it as the shaft speed of a Trend chart.
+When the selected channels of a chart have two units, you cannot select a
+channel with a third unit. Its tooltip gives the reason. Deselect a channel
+to free a unit. You can always deselect a selected channel. An Orbit and a
+Summary have no unit limit. A tachometer channel is never a series; select
+it as the shaft speed of a Trend chart.
 
-The table does not remove a channel that is not in the data now. The
-channel stays checked, with "(not present)", and shows again when it is
+The Charts tab does not remove a channel that is not in the data now. The
+channel stays selected, with "(not present)", and shows again when it is
 present.
 
 **Close** applies the layout:
@@ -457,8 +467,7 @@ present.
 
 While a Monitor Mode recording runs, these controls are disabled: all
 **Setup** buttons, **Charts**, **Sensor**, **Load**, **Load Session** and
-**Clear Cache**. A disabled control is drawn in muted colours, and its
-tooltip says "Stop the recording to change this." `Ctrl+O` is refused, and
+**Clear Cache**. The tooltip of a disabled control says "Stop the recording to change this." `Ctrl+O` is refused, and
 the log records why. Stop the recording to use them again.
 
 ### Keyboard shortcuts
@@ -466,6 +475,7 @@ the log records why. Stop the recording to use them again.
 | Key | Action |
 |---|---|
 | `Ctrl+K` | Start or stop the stream |
+| `Ctrl+L` | Start or end layout editing on the main window |
 | `Ctrl+A` | Autoscale all plots |
 | `Ctrl+S` | Save the frame cache |
 | `Ctrl+O` | Load a file (refused during a recording) |
@@ -568,8 +578,8 @@ tolerance. It is not the −3 dB **knee**. Rev80 puts the knee of the
 The design response at the edge is −0.915 dB (about −10 %). ISO 2954 names
 10 Hz as the bottom of the declared band.
 
-> **Caution:** Measured on hardware (CHANGELOG, 2026-08-29), the response at
-> 10 Hz was −1.05 dB, about 11.4 % low. That is outside a ±10 % tolerance.
+> **Caution:** Measured with AWG loopback on a PicoScope 4424A (2026-08-29),
+> the response at 10 Hz was −1.05 dB, about 11.4 % low. That is outside a ±10 % tolerance.
 > Measure lines near the band edge with care.
 
 ### Spectral averaging
@@ -718,7 +728,7 @@ cannot be released, and the safe number is not measured yet.
 | End-to-end amplitude | Within about 1.6 % | Calibrated shaker, 0.1 in/s at 191 Hz, 100 mV/g sensor | Date and scope not recorded. Sensor calibration data is not stored with a measurement (tracked as R38 in [doc/PROGRESS.md](doc/PROGRESS.md)). |
 | Anti-alias stopband | −111.7 dB worst case | Calculated through the filter code, no hardware | 2026-08-29 |
 | Achieved raw rate | 25591.81 Hz, −320 ppm from 25600 Hz | PicoScope 4824A, s/n 13290/0013 | 2026-09-11. The frequency axis uses the achieved rate. |
-| High-pass at the band edge | −1.05 dB at 10 Hz (design −0.915 dB) | Hardware | 2026-08-29 |
+| High-pass at the band edge | −1.05 dB at 10 Hz (design −0.915 dB) | AWG loopback, PicoScope 4424A | 2026-08-29 |
 | Tach signal floor | Idle input span up to 42.5 mV; threshold 1000 mV | PicoScope 4424A, ±20 V range | Raw rate 41666.5 Hz, 2026-09-01 |
 
 For the measurement tables and the rejected alternatives, read CONTRIBUTING.md,
@@ -757,12 +767,12 @@ shows that channel read-only, and its **Enable** box is locked.
 4. Select the input in **Channel**. Rev80 enables the channel and starts
    the stream, so the plot shows the live signal. **Start** and **Stop**
    start and stop the stream.
-6. Set **Polarity** (rising or falling edge).
-7. Keep **Threshold** at `adaptive`, unless you have a specific reason.
-8. Set **Pulses/rev**. Use 1 where you can.
-9. Compare the edges on the plot with the pulses. Read the speed beside
+5. Set **Polarity** (rising or falling edge).
+6. Keep **Threshold** at `adaptive`, unless you have a specific reason.
+7. Set **Pulses/rev**. Use 1 where you can.
+8. Compare the edges on the plot with the pulses. Read the speed beside
    **Start**/**Stop**.
-10. Click **Close** to save.
+9. Click **Close** to save.
 
 Wiring and range:
 
@@ -844,8 +854,8 @@ fault: you can set up the tach on a machine that does not turn.
 | `unsteady` | Speed change above 1.0 % inside the frame (limit set from simulation only) | Yes |
 
 > **Caution:** An `inconsistent` or `unsteady` reading still shows a speed.
-> Rev80 also uses it for the speed gate and the shaft-speed trend. Read the
-> quality text before you use the speed.
+> Rev80 does not use it for the speed gate or the shaft-speed trend. Read
+> the quality text before you use the speed.
 
 A tachometer channel has no sensor, no unit, no spectrum and no overall. Its
 data is stored as edge times, not as a waveform: about 30 values each second
@@ -860,8 +870,9 @@ A shaft speed always shows its unit. 30 is a plausible RPM, Hz and rad/s.
 
 An **Envelope** chart finds rolling-element bearing defects (inner race,
 outer race, ball, cage) early, before they show in the overall. To add the
-chart, select **Envelope** below the table of the Charts tab and click
-**+**. The default layout has no Envelope chart.
+chart, click **+ Envelope** under **Add charts** on the Charts tab, or make
+a new Envelope pane in a frame in edit mode. The default layout has no
+Envelope chart.
 
 ### Why the spectrum does not show the defect
 
@@ -946,12 +957,9 @@ frames, with the frames before the trigger.
 
 ### Start a recording (GUI)
 
-> **Caution:** Open **Monitor Mode → Setup** once in each GUI session before
-> you record or close any Configuration tab. Until you do, the Monitor tab
-> holds its built-in values: interval 1 h, pre-trigger 60 s, burst 60 s,
-> anomaly detection off, RMS threshold 10 %, warm-up 30 frames. **Monitor**
-> uses the values on the tab, and **Close** on any tab saves them to
-> `acquisition.yaml`. (Found by reading the code; not verified on screen.)
+The Monitor tab shows the values of `acquisition.yaml` from the start of
+the GUI. **Monitor** uses the values on the tab. Each **Close** of the
+Configuration dialog saves them to `acquisition.yaml`.
 
 1. Click **Setup** in the **Monitor Mode** card.
 2. Set the Monitor tab. Click **Close**.
@@ -1108,20 +1116,21 @@ Click **Load Session** to open the session browser.
 - **Session folder** sets the folder. The default is
   `~/Documents/Rev80/data/monitor/`.
 - Click a session to load all its interval captures. The trend shows burst
-  times as vertical lines. The trend is calculated again from the stored
-  waveforms, so it shows a value in every unit. A 1440-capture, 4-channel
-  session with no compression (605 MB) takes about 3 s to load on a laptop
-  (Intel i7-1260P, `SimulatedSensor` frames). A capture
-  with no stored waveform shows a gap, not 0.
+  times as vertical lines. The trend uses the overalls that the live
+  display stored with each capture (see [Data files](#data-files)), so it
+  equals the live trend and shows a value in every unit. A 1440-capture,
+  4-channel session with no compression (605 MB) takes about 1.8 s to load
+  on a laptop (Intel i7-1260P, `SimulatedSensor` frames). A capture with no
+  stored waveform shows a gap, not 0.
 
-  > **Caution:** The loaded trend does not always equal the live overall.
-  > The calculation at load cannot use the filter state of the live stream.
-  > Near a low band edge, with signal below the edge, the loaded velocity
-  > and displacement read high: velocity +92 % on average at a 2 Hz edge,
-  > 1 Hz bins and 5 mV at 0.6 Hz. At a 10 Hz edge with 5 Hz bins, the
-  > error is +0.3 % with no signal below the edge and +5.8 % with 5 mV at
-  > 3 Hz. The alarms and the stored `overall_json` use the live value.
-  > Tracked as R70.
+  > **Caution:** A capture without stored overalls, or with overalls from
+  > other settings, is calculated again from its waveform. That calculation
+  > cannot use the filter state of the live stream. Near a low band edge,
+  > with signal below the edge, the velocity and displacement then read
+  > high: velocity +92 % on average at a 2 Hz edge, 1 Hz bins and 5 mV at
+  > 0.6 Hz. At a 10 Hz edge with 5 Hz bins, the error is +0.3 % with no
+  > signal below the edge and +5.8 % with 5 mV at 3 Hz. The alarms and the
+  > stored `overall_json` use the live value.
 - Click a burst to load its frames. The trend starts at the trigger.
 - **Save Config** writes the current channel names, sensors, units and
   amplitude modes into the session file. Then it reprocesses the trend.
@@ -1309,7 +1318,7 @@ Spectrum chart. Then the GUI removes the keys from this file. An existing
 | `max_burst_s` | s | 600 | YAML only | Upper limit of a burst length |
 | `output_dir` | path | `null` | Output directory | `null` = `~/Documents/Rev80/data/monitor/` |
 | `compression` | | `gzip` | gzip compression | `gzip` or `none` |
-| `compression_level` | | 4 | YAML only; the GUI writes 4 when it saves | gzip level |
+| `compression_level` | | 4 | YAML only; the GUI keeps the value when it saves | gzip level |
 
 **`monitor.anomaly:` section**
 
@@ -1425,22 +1434,19 @@ display unit and amplitude mode are channel settings, not sensor settings.
 The chart layout for live data. The **Charts** tab writes it when you close
 the dialog with live data on screen. Headless reads it and stores the
 layout in each session. If the file does not exist, Rev80 uses the default
-layout (a Time waveform, a Spectrum and a Summary). If the file cannot be
+layout (a Time waveform, a Spectrum and a Trend). If the file cannot be
 read or has no valid chart, Rev80 logs a warning, uses the default layout
 and does not change the file. Rev80 skips an invalid chart entry and logs
 it.
 
 The file has panes (`charts`) and pages (`pages`). A page is one tab of the
-main window: a preset split into frames, with one pane or none in each
+main window: a layout split into frames, with one pane or none in each
 frame. A pane is in one frame at most. A pane in no frame is kept, but not
 shown. Rev80 repairs a bad page entry and logs a warning: a frame that names
-no pane, or a pane already placed, becomes empty; a page with an unknown
-preset is skipped. The preset names of earlier test builds are read with
-their new names: `1` as `single plot`, and `3 side by side` as
-`2 side by side` (its third pane is then not on a page). A file of version 1, or one with no `pages`, gets one page
-for each chart; a spectrum gets a summary pane beside it (preset
-`main + side 3:1`). A chart type `xy` of an earlier version is read as
-`orbit`. Rev80 writes version 2 at the next save.
+no pane, or a pane already placed, becomes empty; a bad `split` on a preset
+page is ignored (the preset is used); a page with an unknown preset and no
+valid `split` is skipped. Rev80 also reads the `charts.yaml` of the 1.0
+test builds, and writes version 2 at the next save.
 
 ```yaml
 version: 2
@@ -1460,7 +1466,17 @@ pages:
   name: Main
   preset: 3 stacked 1:2:1   # see below
   frames: [c2, c1, c3]      # row by row; null for an empty frame
+- page_id: p2
+  name: View 2
+  preset: custom            # a layout that is no preset: it has a split
+  frames: [c4, c5, null]
+  split: [h, [0.25, 0.75], [null, [v, [0.5, 0.5], [null, null]]]]
 ```
+
+A `custom` page stores its `split`: a frame is `null`; a split is
+`[direction, [ratio, ...], [child, ...]]`. `h` puts the children side by
+side, `v` stacks them. Frames are numbered depth first: left to right, top
+to bottom. A preset page stores no `split`.
 
 | Preset | Frames |
 |---|---|
@@ -1503,6 +1519,7 @@ crashes.
 | `--debug` | Verbose logging to the console |
 | `--profile` | Time the pipeline stages and log the table at exit. `REV80_PROFILE=1` does the same. |
 | `headless ...` | Run the headless datalogger |
+| `convert-0x PATH ...` | Convert a copy of a Rev80 0.x file. See [Converting a file from Rev80 0.x](#converting-a-file-from-rev80-0x) |
 
 Examples:
 
@@ -1529,10 +1546,6 @@ The four info commands above are also available here.
 | `--maxfreq HZ` | `maxfreq` | F_max for this run. Limited to 10000 Hz. |
 | `--binsize HZ` | `binsize` | Bin size for this run |
 | `--debug` | | Verbose logging to the console |
-
-> **Note:** `--help` gives other defaults for `--interval`, `--pre-buffer`
-> and `--burst-duration` (3600, 60 and 60). The code uses the values in this
-> table.
 
 ---
 
@@ -1734,7 +1747,6 @@ CONTRIBUTING.md.
 | "No devices found" | USB, power or driver | Check the cable. Run `rev80 --list-devices`. |
 | SmartScreen blocks the installer | The installer is not signed | Click *More info*, then *Run anyway* |
 | Anomaly bursts at a 10 % change | An old `acquisition.yaml` holds `rms_pct: 10.0` | Set `rms_pct: 50.0`, or set it in the Monitor tab |
-| Monitor settings changed to 1 h / 60 s / 60 s after you closed the Configuration dialog | The Monitor tab was not opened in this GUI session (see [Monitor Mode](#monitor-mode)) | Open **Monitor Mode → Setup**, set the values again, click **Close** |
 | Shaft speed shows `--` | No signal, too few revolutions in the frame, or a missing tachometer | Read the quality text. Check coupling, range and **Min ampl.** Use a smaller bin size for a slow shaft. |
 | "Overvoltage Ch X" | The input clips | Select a larger **Range** |
 | "rate degraded" | USB delivers too few samples | Use fewer channels, a different USB port, or no USB hub |
