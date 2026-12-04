@@ -213,6 +213,31 @@ it. Order:
   of 2.0 go into one version change.
 - Burst pre-trigger becomes a time range of the recording.
 
+### Phase F — Capture replaces Single
+
+Owner request (2026-12-04): the **Single** button captures one frame and no
+one uses it. Replace it with **Capture**: stream until the frame cache is
+full, then stop. Use: a route snapshot of a machine in steady running, with
+no planned transient.
+
+- `DataCollector.start_capture(n)` (default the cache depth) starts the
+  stream with `capture_target = n`. The acquisition thread drops every block
+  after frame n, so the cache and the recording hold exactly n frames. The
+  render tick sees `capture_done` and stops the stream: the acquisition
+  thread cannot stop its own stream (the stop waits for that thread).
+- Not the driver `autoStop`: it counts oversampled raw samples, not frames,
+  and `SimulatedSensor` has no such mode.
+- GUI: the button shows `Capturing k/n`; a second click stops early and
+  keeps the frames. Refused during a monitor recording. A plain start ends a
+  capture.
+- `collect_sample()` stays for tests and scripts.
+- Open: the first frame of a stream reads about 2x high (R47). A capture
+  keeps it. When R47 measures the settling time, a capture must start its
+  count after the settling frames.
+- Tests: `tests/test_capture.py` (exact count, revert check), 
+  `tests/test_gui_capture.py` (stop on the render tick, early stop,
+  refusal).
+
 ## 3. Risks
 
 | Risk | Control |

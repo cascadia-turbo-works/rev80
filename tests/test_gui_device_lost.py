@@ -17,6 +17,7 @@ class _Collector:
         self.start_error = None
         self.disconnects = 0
         self.device_lost_for_s = None
+        self.capture_target = None
 
     @property
     def stream_fault(self):

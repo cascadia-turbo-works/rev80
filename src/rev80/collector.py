@@ -388,6 +388,8 @@ class DataCollector:
         # The GUI render loop polls this each tick and grabs frame_cache[-1].
         self.new_frame_event = threading.Event()
 
+        # Frames a capture keeps (start_capture); None streams without an end.
+        self.capture_target: 'int | None' = None
         if sensor is not None:
             self.connect_sensor(sensor)
 
@@ -856,6 +858,8 @@ class DataCollector:
         # Clear before the stream starts: the acquisition thread then appends.
         # Keep the depth: Monitor Mode enlarges it for the pre-trigger frames.
         self.reset_data_store(cache_depth=self.data["frame_cache"].maxlen)
+        # A plain start streams without an end; start_capture() sets a target.
+        self.capture_target = None
         self.start_error = None
         try:
             self.stream.start()
@@ -895,7 +899,39 @@ class DataCollector:
             self.start_stream()
 
     # ------------------------------------------------------------------
-    # Single-shot capture
+    # Capture: stream until the cache is full
+    # ------------------------------------------------------------------
+
+    def start_capture(self, n_frames: 'int | None' = None) -> bool:
+        """Start a stream that keeps `n_frames` frames, then no more.
+
+        Default: the cache depth, so the capture fills the frame cache. The
+        acquisition thread drops every block after the last frame, so the cache
+        and the recording hold exactly the frames of the capture. The caller
+        stops the stream when `capture_done` is True: the acquisition thread
+        cannot stop its own stream. Return False if the stream did not start.
+        """
+        n = self.data["frame_cache"].maxlen if n_frames is None else int(n_frames)
+        if n < 1:
+            raise ValueError(f'a capture needs at least 1 frame, got {n}')
+        if self.is_streaming:
+            self.stop_stream()
+        self.start_stream()
+        if not self.is_streaming:
+            return False
+        # Set after the start: start_stream() clears it. A block that arrived
+        # in between is already counted in frame_count.
+        self.capture_target = n
+        return True
+
+    @property
+    def capture_done(self) -> bool:
+        """True when a capture has all its frames."""
+        return (self.capture_target is not None
+                and self.data["frame_count"] >= self.capture_target)
+
+    # ------------------------------------------------------------------
+    # Single-shot capture (tests and scripts; the GUI uses start_capture)
     # ------------------------------------------------------------------
 
     def collect_sample(self) -> dict:
@@ -936,6 +972,9 @@ class DataCollector:
             self._receive_data(samp)
 
     def _receive_data(self, samp: dict):
+        if self.capture_done:
+            # A capture has its frames; the stream stops on the render tick.
+            return
         data_arr = np.asarray(samp["data"])
         channels = samp.get("channels", [0])
 

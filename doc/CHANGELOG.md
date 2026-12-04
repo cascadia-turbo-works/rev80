@@ -9,6 +9,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### feat/continuous-buffer — R84: Capture replaces Single (2026-12-04)
+
+#### Changed
+- The **Single** button is now **Capture**. It streams until the frame
+  cache is full (the cache depth), then stops: a snapshot of a machine in
+  steady running, for a route. The cache and the recording hold exactly the
+  captured frames: blocks after the last frame are dropped. The button shows
+  `Capturing k/n`; a second click stops early. Not during a monitor
+  recording. `DataCollector.start_capture()`, `capture_done`.
+
 ### feat/continuous-buffer — R82: slow-roll runout tool (2026-12-03)
 
 #### Added

@@ -961,6 +961,7 @@ class GUI:
         self.collector.new_frame_event.clear()
         self._display_frame()
         self._update_tach_cards()
+        self._check_capture()
         if self._monitor is not None and self._monitor.is_recording:
             self._update_monitor_card()
 
@@ -1232,7 +1233,7 @@ class GUI:
     def _update_acq_button_state(self):
         """Enable/disable acquisition buttons based on device connection."""
         has_device = self.collector.stream is not None
-        for tag in [ui.ACQ_TOGGLE, ui.ACQ_SINGLE]:
+        for tag in [ui.ACQ_TOGGLE, ui.ACQ_CAPTURE]:
             if dpg.does_item_exist(tag):
                 dpg.configure_item(tag, enabled=has_device)
 
@@ -1247,7 +1248,8 @@ class GUI:
         else:
             self._start_stream()
 
-    def _start_stream(self):
+    def _start_stream(self, capture: bool = False):
+        """Start the stream. `capture`: stop when the frame cache is full."""
         if self.collector.stream is None:
             log.warning("Connect a device before starting acquisition")
             return
@@ -1258,7 +1260,11 @@ class GUI:
         # zero); empty the series that were drawn from them.
         if not self.collector.is_streaming:
             self._charts.clear()
-        self.collector.start_stream()
+        if capture:
+            self.collector.start_capture()
+            self._update_capture_button()
+        else:
+            self.collector.start_stream()
         if self.collector.stream is None:
             # The start failed and the collector disconnected the device.
             self._on_device_lost(self.collector.start_error or "the stream did not start")
@@ -1268,21 +1274,50 @@ class GUI:
     def _stop_stream(self):
         if self.collector.stream is None:
             return
+        if self.collector.capture_target is not None:
+            self.collector.capture_target = None
+            self._update_capture_button()
         self.collector.stop_stream()
         self._update_browse_label()
         self._status_deadline = None
         self._set_stream_status("idle")
         self._update_monitor_card()
 
-    def _collect_sample(self, sender=None, data=None):
-        if self.collector.stream is None:
-            log.warning("Connect a device before collecting")
+    def _toggle_capture(self, sender=None, data=None):
+        """Capture: stream until the frame cache is full, then stop.
+
+        For a route snapshot of a machine in steady running. A second click
+        stops the capture early and keeps the frames it has.
+        """
+        if self.collector.capture_target is not None:
+            self._stop_stream()
             return
-        self._set_stream_status("waiting")
-        self.collector.collect_sample()
-        self._set_stream_status("idle")
-        # Frame is now in cache and new_frame_event is set;
-        # _poll_new_frames will display it on the next render tick.
+        if self.collector.stream is None:
+            log.warning("Connect a device before a capture")
+            return
+        if self._refuse_while_recording("Capture"):
+            return
+        self._start_stream(capture=True)
+
+    def _update_capture_button(self) -> None:
+        """Show the progress of a capture on its button."""
+        if not dpg.does_item_exist(ui.ACQ_CAPTURE):
+            return
+        target = self.collector.capture_target
+        icon = icons.IC["photo_camera"]
+        label = (f'{icon}  Capture' if target is None else
+                 f'{icon}  Capturing {min(self.collector.data["frame_count"], target)}/{target}')
+        dpg.configure_item(ui.ACQ_CAPTURE, label=label)
+
+    def _check_capture(self) -> None:
+        """Render tick: show the progress, and stop the stream when the capture is full."""
+        if self.collector.capture_target is None:
+            return
+        self._update_capture_button()
+        if self.collector.capture_done:
+            n = self.collector.capture_target
+            self._stop_stream()
+            log.info("Capture complete: %d frames", n)
 
     # ------------------------------------------------------------------
     # File handling
@@ -4178,7 +4213,11 @@ class GUI:
                                 callback=self._toggle_acquisition, width=-1, height=40,
                             )
                             dpg.add_spacer(height=2)
-                            dpg.add_button(label=f'{icons.IC["photo_camera"]}  Single', tag=ui.ACQ_SINGLE, callback=self._collect_sample, width=-1)
+                            dpg.add_button(label=f'{icons.IC["photo_camera"]}  Capture', tag=ui.ACQ_CAPTURE, callback=self._toggle_capture, width=-1)
+                            self._tooltip(ui.ACQ_CAPTURE,
+                                          "Streams until the frame cache is full, then "
+                                          "stops: a snapshot of a machine in steady "
+                                          "running. Click again to stop early.")
                             dpg.add_button(
                                 label=f'{icons.IC["fit_screen"]}  Autoscale', tag=ui.ACQ_AUTOSCALE, callback=self._autoscale_plots, width=-1
                             )

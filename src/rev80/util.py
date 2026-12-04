@@ -322,7 +322,7 @@ class UI_Elements:
     STREAM_STATUS      = 'STREAM_STATUS'       # drawlist tag
     STREAM_STATUS_RECT = 'STREAM_STATUS_RECT'
     ACQ_TOGGLE         = 'ACQ_TOGGLE'          # Stopped / Waiting / Running button
-    ACQ_SINGLE         = 'ACQ_SINGLE'
+    ACQ_CAPTURE        = 'ACQ_CAPTURE'
     ACQ_AUTOSCALE      = 'ACQ_AUTOSCALE'       # fit all plot axes to data
     ACQ_CLEAR_CACHE    = 'ACQ_CLEAR_CACHE'     # wipe frame cache + trend
     CHANNELS_CARD      = 'CHANNELS_CARD'        # left-panel Channels card window

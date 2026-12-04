@@ -17,3 +17,4 @@ Plan: `2026-12-03-continuous-buffer.md`. Branch `feat/continuous-buffer`.
 | C | Hardware check | 🔲 | | |
 | D | Analyses read the recording | 🔲 | | Later sessions |
 | E | Frame cache removed, file format | 🔲 | | Later sessions |
+| F | Capture replaces Single (R84) | ✅ | (this commit) | 8 tests; revert check on the block drop. First frame high: R47 |
