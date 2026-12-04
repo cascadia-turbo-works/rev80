@@ -92,6 +92,8 @@ def siggen_of(a: argparse.Namespace) -> 'dict | None':
 
 def take_frames(dc: vc.DataCollector, ch: int, n: int, timeout_s: float) -> list:
     """Start the stream, wait for n frames, stop. The frames of channel `ch`, oldest first."""
+    if dc.data['frame_cache'].maxlen < n:
+        dc.resize_frame_cache(n)        # start_stream() keeps the depth
     dc.start_stream()
     if dc.start_error:
         raise RuntimeError(f'start failed: {dc.start_error}')

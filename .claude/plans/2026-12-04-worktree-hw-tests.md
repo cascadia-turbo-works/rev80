@@ -136,7 +136,14 @@ Scripts: `w1_block_edge.py`, `w1_rec.py` in the scratchpad.
 - W2.4, sensor on B, running machine: frame 0 g within ±2 %, velocity +2
   to +4 %; frame 1 within 1 %. Run 2: the machine level changed during
   the run.
-- W2.5 (range change, coupler power-up, cable reconnect): not done.
+- W2.5, B, AC, 1 s frames, velocity against the connected level (files
+  in `DEVDATA/w25/`): stream start at ±1, ±5, ±20 V: frame 0 +10 to +13 %,
+  frame 1 within 1 %. Coupler off 6 s: off frames +37 to +59 %, power-up
+  frame +3837 %, then 0.0 %, +2.6 %, settled. Cable open 12 s: open frames
+  +40 to +75 %, reconnect frame +1810 %, then +1.8 %, settled. Acceleration
+  with the cable open or the coupler off: within 4 % (undetectable by
+  level). No frame flagged. Evidence for R40 and R47.
+- The probe failed on runs over 32 frames (the cache depth); fixed.
 
 ## Merges (2026-12-04, owner: "if no issues, merge")
 
