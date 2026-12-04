@@ -2646,6 +2646,28 @@ block of 3200 output samples, 8 channels, i7-1260P: 2.22 ms before,
 10 mV limit. With the per-block filter it fails: a 295 mV break at a block
 join in the recording.
 
+### E25. Capture settling frame
+
+**Decision.** A capture (`DataCollector.start_capture`) discards the first
+`CAPTURE_SETTLING_FRAMES = 2` frames of its stream before it counts. The
+discarded blocks are not recorded, cached or counted. A plain start
+discards nothing. The measurement below needs 1; the owner chose 2 for a
+margin, at the cost of one more frame time.
+
+**Evidence.** `scripts/settling-probe`, PicoScope 4824A, band 10 Hz to
+1000 Hz, 1 s frames, 5 starts, overall of each frame against the median of
+the last 5 frames of its run, 2026-12-04:
+
+| Source | Frame 0 | Frame 1 and later |
+|---|---|---|
+| 500 mV/g sensor, running machine, acceleration | -1.4 to +2.0 % | within the machine variation (about +-1.5 %) |
+| 500 mV/g sensor, running machine, velocity | +2.2 to +4.3 % (4 of 5 runs) | within 1 % |
+| AWG 0 V with a 0.5 V offset step, velocity | +21 % median on a 0.011 mm/s noise floor | scatter up to +-39 % (one transform) |
+
+One frame is enough on this set-up. A headless run with the same sensors
+showed frame 0 15 to 35 % high with a 10 Hz line; that difference is open
+(R47).
+
 ---
 
 ## 6. Testing

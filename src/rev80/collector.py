@@ -44,6 +44,11 @@ _RESAMPLE_RATE_TOL = 1e-3
 # Evidence: CONTRIBUTING.md, "E21. Device loss".
 _HP_SETTLE_PERIODS = 2.0
 
+#: Frames a capture discards at the start of its stream (owner: 2, one more
+#: than measured). Frame 0 read +2 to +4 % high in velocity, frame 1 within
+#: 1 % (4824A, 500 mV/g sensor). CONTRIBUTING.md, "E25. Capture settling frame".
+CAPTURE_SETTLING_FRAMES = 2
+
 
 def decimate_to_rate(block: np.ndarray, raw_rate: float, target_rate: float) -> 'tuple[np.ndarray, float]':
     """Anti-alias filter and resample a raw-rate block toward `target_rate`.
@@ -408,6 +413,9 @@ class DataCollector:
 
         # Frames a capture keeps (start_capture); None streams without an end.
         self.capture_target: 'int | None' = None
+        # Blocks a capture discards at the start of its stream (settling).
+        self._capture_skip_left = 0
+        self._capture_skip_next = 0
         if sensor is not None:
             self.connect_sensor(sensor)
 
@@ -900,6 +908,8 @@ class DataCollector:
         self.reset_data_store(cache_depth=self.data["frame_cache"].maxlen)
         # A plain start streams without an end; start_capture() sets a target.
         self.capture_target = None
+        self._capture_skip_left = self._capture_skip_next
+        self._capture_skip_next = 0
         self.start_error = None
         try:
             self.stream.start()
@@ -946,8 +956,11 @@ class DataCollector:
         """Start a stream that keeps `n_frames` frames, then no more.
 
         Default: the cache depth, so the capture fills the frame cache. The
-        acquisition thread drops every block after the last frame, so the cache
-        and the recording hold exactly the frames of the capture. The caller
+        first `CAPTURE_SETTLING_FRAMES` blocks of the stream are discarded
+        before the count starts: frame 0 reads high while the analog chain
+        settles. The acquisition thread drops every block after the last
+        frame, so the cache and the recording hold exactly the frames of the
+        capture. The caller
         stops the stream when `capture_done` is True: the acquisition thread
         cannot stop its own stream. Return False if the stream did not start.
         """
@@ -956,11 +969,14 @@ class DataCollector:
             raise ValueError(f'a capture needs at least 1 frame, got {n}')
         if self.is_streaming:
             self.stop_stream()
+        # Before the start: the first block can arrive before start_stream()
+        # returns. start_stream() moves it to the live count.
+        self._capture_skip_next = CAPTURE_SETTLING_FRAMES
         self.start_stream()
         if not self.is_streaming:
             return False
-        # Set after the start: start_stream() clears it. A block that arrived
-        # in between is already counted in frame_count.
+        # Set after the start: start_stream() clears it. The settling blocks
+        # are not counted, so no frame of the capture arrived before this.
         self.capture_target = n
         return True
 
@@ -1014,6 +1030,10 @@ class DataCollector:
     def _receive_data(self, samp: dict):
         if self.capture_done:
             # A capture has its frames; the stream stops on the render tick.
+            return
+        if self._capture_skip_left > 0:
+            # The settling block of a capture: not recorded, cached or counted.
+            self._capture_skip_left -= 1
             return
         data_arr = np.asarray(samp["data"])
         channels = samp.get("channels", [0])

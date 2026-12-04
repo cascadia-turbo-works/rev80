@@ -9,6 +9,7 @@ import pytest
 
 import rev80
 from rev80.gui import GUI
+from rev80.collector import CAPTURE_SETTLING_FRAMES as SETTLE
 
 
 class _Stream:
@@ -59,12 +60,12 @@ def test_capture_stops_the_stream_when_the_cache_is_full(app):
     app._toggle_capture()
     dc = app.collector
     assert dc.is_streaming and dc.capture_target == 4
-    for k in range(3):
+    for k in range(SETTLE + 3):                # the settling frames, then 3
         _block(dc, k)
     app._check_capture()
     assert dc.is_streaming                     # 3 of 4: still running
-    _block(dc, 3)
-    _block(dc, 4)                              # arrives before the render tick
+    _block(dc, SETTLE + 3)
+    _block(dc, SETTLE + 4)                     # arrives before the render tick
     app._check_capture()
     assert not dc.is_streaming and dc.capture_target is None
     assert len(dc.data['frame_cache']) == 4
@@ -72,7 +73,8 @@ def test_capture_stops_the_stream_when_the_cache_is_full(app):
 
 def test_a_second_click_stops_early_and_keeps_the_frames(app):
     app._toggle_capture()
-    _block(app.collector, 0)
+    for k in range(SETTLE + 1):                # the settling frames, then 1
+        _block(app.collector, k)
     app._toggle_capture()
     assert not app.collector.is_streaming
     assert app.collector.capture_target is None

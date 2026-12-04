@@ -231,9 +231,9 @@ no planned transient.
   keeps the frames. Refused during a monitor recording. A plain start ends a
   capture.
 - `collect_sample()` stays for tests and scripts.
-- Open: the first frame of a stream reads about 2x high (R47). A capture
-  keeps it. When R47 measures the settling time, a capture must start its
-  count after the settling frames.
+- A capture discards `CAPTURE_SETTLING_FRAMES` = 2 frames at the start of
+  its stream, then counts (owner, 2026-12-04; measured need 1; CONTRIBUTING
+  E25).
 - Tests: `tests/test_capture.py` (exact count, revert check), 
   `tests/test_gui_capture.py` (stop on the render tick, early stop,
   refusal).
@@ -248,8 +248,33 @@ no planned transient.
 | Long-lived branch | Merge `feat/plot-setup` / `develop` each week; phases A–C are complete without D and E |
 | The frame path and the recording disagree during D | Each D step has an equality test before the old path goes |
 
-## 4. Open decisions
+## 4. Decisions and open points
 
-1. Recording window on a Pi (phase B uses 120 s everywhere).
-2. Multi-resolution display form (phase D5).
-3. High-pass: stateful at the head, or stateless with a margin (phase D3).
+Owner, 2026-12-04:
+
+- Phases A to C and F merge into `feat/plot-setup` for 1.0.0 now. Phases D
+  and E come after 1.0.0; E then needs a file version change.
+- D3: the high-pass is stateless with a margin of history from the
+  recording. Live and replay are then equal by construction.
+- D5: one trace with steps in bin width, so that a spectrum is one legend
+  item. A spectrum plot option turns the multi-resolution display on and
+  off. The spectrum options also get LogX and LogY switches.
+
+Direction for D and E (owner, 2026-12-04):
+
+- The stream block is fixed and short, so the recording updates with low
+  latency. It no longer depends on the bin size.
+- The acquisition settings become settings of each chart: a waveform chart
+  has a time base; a spectrum chart has a bin size and an F_max. Each chart
+  reads its own window from the recording.
+- The tachometer reads the last N pulses from the recording, as many as its
+  statistics need, and not 3 pulses in one frame. This lowers the slowest
+  measurable shaft: target a pulse period of up to about 1 s for each
+  revolution (60 RPM at 1 ppr). Much of the block-based drift detection
+  (R63) is then not needed.
+
+Open:
+
+1. Recording window on a Pi (phase B uses 120 s everywhere; R65).
+2. The fixed block length, and how the overall, the trend and the monitor
+   intervals are scheduled when no frame length exists.

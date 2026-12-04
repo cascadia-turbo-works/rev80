@@ -47,6 +47,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   captured frames: blocks after the last frame are dropped. The button shows
   `Capturing k/n`; a second click stops early. Not during a monitor
   recording. `DataCollector.start_capture()`, `capture_done`.
+- A capture discards the first two frames of the stream, then counts. On
+  a 4824A with a 500 mV/g sensor the first frame read 2 to 4 % high in
+  velocity; the second was within 1 %.
 
 ### feat/continuous-buffer — R82: slow-roll runout tool (2026-12-03)
 
