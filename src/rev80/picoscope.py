@@ -313,6 +313,52 @@ def _antialias_taps(factor: int) -> np.ndarray:
     return scipy.signal.firwin(ntaps, cutoff * 2, window=('kaiser', beta))
 
 
+class StreamDecimator:
+    """Anti-alias filter and decimate a stream of (N, channels) raw blocks.
+
+    The output equals one continuous `antialias_decimate` run over the whole
+    stream, delayed by `delay` output samples. Each block carries the last raw
+    samples of the block before it as history, so the filter never reads the
+    zeros outside a block. A per-block filter is wrong at about 29 samples at
+    each block edge: 3.5 V on a -10 V DC input. Evidence: CONTRIBUTING.md,
+    "E24. Anti-alias continuity across blocks".
+
+    At the first block, and after `reset()`, the history is the first sample of
+    the block repeated, so a DC input is exact from the first output sample.
+    Each block must hold a whole multiple of `factor` raw samples.
+    """
+
+    def __init__(self, factor: int):
+        if factor < 2:
+            raise ValueError(f'StreamDecimator needs a factor of 2 or more, got {factor}')
+        self.factor = int(factor)
+        self._taps = _antialias_taps(self.factor)
+        half_len = (self._taps.size - 1) // 2
+        # History length: the whole filter support (L - 1 = 2 * half_len), and
+        # aligned so that each output falls on raw index k * factor + half_len,
+        # the centre that resample_poly uses.
+        self._hist_len = 2 * half_len + (-(2 * half_len) - half_len) % self.factor
+        self._first_out = -(-self._hist_len // self.factor)   # ceil(H / f)
+        self.delay = half_len // self.factor
+        self._history: 'np.ndarray | None' = None
+
+    def reset(self) -> None:
+        """Start a new signal: the next block gets edge-value history."""
+        self._history = None
+
+    def process(self, raw_block: np.ndarray) -> np.ndarray:
+        """Decimate one (N, channels) raw block to N / factor output samples."""
+        n_raw = raw_block.shape[0]
+        if n_raw % self.factor:
+            raise ValueError(f'block of {n_raw} samples is not a multiple of {self.factor}')
+        if self._history is None:
+            self._history = np.repeat(raw_block[:1], self._hist_len, axis=0)
+        ext = np.concatenate([self._history, raw_block], axis=0)
+        self._history = ext[-self._hist_len:].copy()
+        out = scipy.signal.upfirdn(self._taps, ext, up=1, down=self.factor, axis=0)
+        return out[self._first_out:self._first_out + n_raw // self.factor]
+
+
 def antialias_decimate(raw_block: np.ndarray, factor: int) -> np.ndarray:
     """Anti-alias filter + decimate a (N, channels) raw block by an integer factor.
 
@@ -400,6 +446,8 @@ class PicoScopeStream:
         self._accumulator   = np.zeros((config.raw_blocksize * self._effective_osr * 2, N),
                                        dtype=np.float64)
         self._acc_ptr       = 0
+        self._decimator     = (StreamDecimator(self._effective_osr)
+                               if self._effective_osr > 1 else None)
         self._stream_start  = 0.0
 
         # Achieved raw rate after decimation, reported downstream (DataCollector,
@@ -583,6 +631,10 @@ class PicoScopeStream:
         self._rate_bad_windows    = 0
         self.degraded              = False
         self.effective_samplerate  = 0.0
+        # A new decimator for each start and recovery: the first block after
+        # it is a new signal, and its history must not come from the old one.
+        self._decimator = (StreamDecimator(self._effective_osr)
+                           if self._effective_osr > 1 else None)
 
     # ------------------------------------------------------------------
     # Device setup (called from start() and _try_recover())
@@ -892,11 +944,13 @@ class PicoScopeStream:
             self._accumulator[:remainder] = self._accumulator[bs:self._acc_ptr]
             self._acc_ptr = remainder
 
-            # Anti-alias filter and decimate to raw_blocksize samples. Downstream
-            # code does not see the oversampling; 'samplerate' below is the
-            # achieved raw rate.
+            # Anti-alias filter and decimate to raw_blocksize samples, with the
+            # filter history carried from block to block. Downstream code does
+            # not see the oversampling; 'samplerate' below is the achieved raw
+            # rate. The output is 32 samples late (StreamDecimator.delay).
             with _profile.timed(_profile.USB_ANTIALIAS):
-                block = antialias_decimate(raw_block, self._effective_osr)
+                block = (self._decimator.process(raw_block) if self._decimator
+                         else raw_block)
 
             rel_time = self._last_data_time - self._stream_start
             # Consume the latch: it covers every callback that contributed to

@@ -1066,3 +1066,132 @@ def test_amplitude_modes_agree_through_amplitude_scale(unit):
         ratio = amplitude_scale(m) / amplitude_scale('0-P')
         np.testing.assert_allclose(v.spectrum, views['0-P'].spectrum * ratio, rtol=1e-12)
         assert v.overall == pytest.approx(views['0-P'].overall * ratio, rel=1e-12)
+
+
+# ---------------------------------------------------------------------------
+# Anti-alias continuity across blocks
+# ---------------------------------------------------------------------------
+# A per-block anti-alias filter reads zeros outside the block: about 29
+# samples at each block edge were wrong, 3.5 V on a -10 V DC input.
+# CONTRIBUTING.md, "E24. Anti-alias continuity across blocks".
+
+def _aa_reference(x: np.ndarray, factor: int) -> np.ndarray:
+    """One continuous anti-alias run over the whole signal."""
+    import scipy.signal
+    from rev80.picoscope import _antialias_taps
+    return scipy.signal.resample_poly(x, 1, factor, axis=0,
+                                      window=_antialias_taps(factor))
+
+
+def _aa_test_signals(n: int, fs: float) -> np.ndarray:
+    """(n, 3): an off-bin tone with phase, -10 V DC, a bearing-like signal."""
+    rng = np.random.default_rng(7)
+    t = np.arange(n) / fs
+    tone = 1000.0 * np.sin(2 * np.pi * 303.7 * t + 0.7)
+    dc = np.full(n, -10000.0)
+    impacts = np.zeros(n)
+    impacts[(np.arange(0.0, t[-1], 1 / 107.3) * fs).astype(int)] = 1.0
+    ring_t = np.arange(400) / fs
+    ring = np.exp(-ring_t * 1500.0) * np.sin(2 * np.pi * 3500.0 * ring_t)
+    bearing = (400.0 * np.sin(2 * np.pi * 29.5 * t + 0.3)
+               + 60.0 * rng.standard_normal(n)
+               + 1500.0 * np.convolve(impacts, ring)[:n])
+    return np.stack([tone, dc, bearing], axis=1)
+
+
+@pytest.mark.parametrize('factor', [2, 3, 8])
+def test_stream_decimator_equals_one_continuous_run(factor):
+    """Stitched blocks equal one continuous filter run, delayed by `delay`."""
+    from rev80.picoscope import StreamDecimator, _antialias_taps
+    bs, n_blocks = 800, 6
+    x = _aa_test_signals(bs * factor * n_blocks, 25600.0 * factor)
+    dec = StreamDecimator(factor)
+    out = np.concatenate([dec.process(x[k * bs * factor:(k + 1) * bs * factor])
+                          for k in range(n_blocks)])
+    ref = _aa_reference(x, factor)
+    # Compare where the reference has its whole support inside the signal.
+    edge = -(-((_antialias_taps(factor).size - 1) // 2) // factor)
+    k = np.arange(edge, ref.shape[0] - edge - dec.delay)
+    np.testing.assert_allclose(out[k + dec.delay], ref[k], rtol=0, atol=1e-9)
+
+
+def _stream_with_identity_adc(monkeypatch, n_channels: int = 1):
+    import ctypes
+    import rev80.picoscope as pm
+    monkeypatch.setattr(pm, '_adc_to_mv',
+                        lambda buf, rng, max_adc: np.asarray(buf, dtype=np.float64))
+    cfg = vc.AcquisitionSettings()
+    cfg.maxfreq = 1000
+    cfg.binsize = 8.0
+    cfg.enabled_channels = list(range(n_channels))
+    received = []
+    stream = pm.PicoScopeStream(cfg, received.append)
+    stream._maxADC = ctypes.c_int16(32767)
+    return stream, received
+
+
+def _feed(stream, x: np.ndarray) -> None:
+    """Send (n, channels) samples through _streaming_callback in driver-sized chunks."""
+    import rev80.picoscope as pm
+    chunk = pm._DRIVER_BUFFER_SAMPLES // 2
+    for i in range(0, x.shape[0], chunk):
+        part = np.round(x[i:i + chunk]).astype(np.int16)
+        for col, ch in enumerate(stream._enabled_channels):
+            stream._driver_buffers[ch][:part.shape[0]] = part[:, col]
+        stream._streaming_callback(0, part.shape[0], 0, 0, 0, 0, 0, None)
+
+
+def test_stream_dc_input_is_exact_at_every_block_edge(monkeypatch):
+    """-10 V DC through the real stream callback: every output sample is -10 V.
+
+    The per-block filter gave -6.5 V at sample 0 of each block (OSR 3).
+    """
+    stream, received = _stream_with_identity_adc(monkeypatch)
+    raw_bs = stream.config.raw_blocksize * stream._effective_osr
+    _feed(stream, np.full((raw_bs * 4, 1), -10000.0))
+    assert len(received) == 4
+    out = np.concatenate([s['data'][:, 0] for s in received])
+    np.testing.assert_allclose(out, -10000.0, rtol=0, atol=1e-6)
+
+
+def test_stream_output_is_continuous_across_blocks(monkeypatch):
+    """Tone and bearing signal on two channels: the stream equals one continuous run."""
+    stream, received = _stream_with_identity_adc(monkeypatch, n_channels=2)
+    osr = stream._effective_osr
+    raw_bs = stream.config.raw_blocksize * osr
+    x = _aa_test_signals(raw_bs * 4, 25600.0 * osr)[:, [0, 2]]
+    _feed(stream, x)
+    out = np.concatenate([s['data'] for s in received])
+    ref = _aa_reference(np.round(x), osr)
+    delay = stream._decimator.delay
+    k = np.arange(64, ref.shape[0] - 64 - delay)
+    np.testing.assert_allclose(out[k + delay], ref[k], rtol=0, atol=1e-9)
+
+
+def test_stream_decimator_reset_starts_a_new_signal():
+    """After reset() the history is the new block's first sample, not the old signal."""
+    from rev80.picoscope import StreamDecimator
+    dec = StreamDecimator(3)
+    dec.process(np.zeros((2400, 1)))
+    dec.reset()
+    out = dec.process(np.full((2400, 1), -10000.0))
+    np.testing.assert_allclose(out, -10000.0, rtol=0, atol=1e-6)
+
+
+def test_block_edge_samples_have_the_interior_rms():
+    """Noise through the stream decimator: sample 0 of each block has the interior RMS.
+
+    The per-block filter gave 0.79 of the interior RMS at sample 0 on noise,
+    and the stored hardware frames show 0.70 (low-frequency signals).
+    """
+    from rev80.picoscope import StreamDecimator
+    rng = np.random.default_rng(1)
+    factor, bs, n_blocks = 3, 512, 600
+    dec = StreamDecimator(factor)
+    sq = np.zeros(bs)
+    for _ in range(n_blocks):
+        sq += dec.process(rng.standard_normal((bs * factor, 1)))[:, 0] ** 2
+    rms = np.sqrt(sq / n_blocks)
+    interior = np.median(rms[64:-64])
+    assert rms[0] / interior == pytest.approx(1.0, abs=0.1)
+    assert rms[-1] / interior == pytest.approx(1.0, abs=0.1)

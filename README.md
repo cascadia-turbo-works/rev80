@@ -717,6 +717,7 @@ cannot be released, and the safe number is not measured yet.
 | Fastest shaft speed at full tach accuracy | About 21900 RPM at 1 pulse/rev | Calculated from the 70-samples-per-pulse limit | Not measured at 25.6 kHz |
 | End-to-end amplitude | Within about 1.6 % | Calibrated shaker, 0.1 in/s at 191 Hz, 100 mV/g sensor | Date and scope not recorded. Sensor calibration data is not stored with a measurement (tracked as R38 in [doc/PROGRESS.md](doc/PROGRESS.md)). |
 | Anti-alias stopband | −111.7 dB worst case | Calculated through the filter code, no hardware | 2026-08-29 |
+| Anti-alias delay | 1.25 ms (32 samples at 25600 Hz), the same for each channel | Calculated through the filter code | The filter runs without a break from block to block, so the waveform has no error at the block edges. Not checked on hardware |
 | Achieved raw rate | 25591.81 Hz, −320 ppm from 25600 Hz | PicoScope 4824A, s/n 13290/0013 | 2026-09-11. The frequency axis uses the achieved rate. |
 | High-pass at the band edge | −1.05 dB at 10 Hz (design −0.915 dB) | Hardware | 2026-08-29 |
 | Tach signal floor | Idle input span up to 42.5 mV; threshold 1000 mV | PicoScope 4424A, ±20 V range | Raw rate 41666.5 Hz, 2026-09-01 |

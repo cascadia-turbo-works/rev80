@@ -2426,6 +2426,54 @@ cost (120 µs against 110 µs), because the tree search remains. A fixed
 row cost: the cost changes by a factor of 3 with the channel count, and
 with the PC.
 
+### E24. Anti-alias continuity across blocks
+
+**Decision.** `PicoScopeStream` decimates with one `StreamDecimator` for
+each stream. It carries the last raw samples of each block into the next
+block as filter history, so its output equals one continuous
+`antialias_decimate` run over the whole stream. The output is late by a
+fixed `StreamDecimator.delay` = 32 output samples, 1.25 ms at 25600 Hz,
+for each oversampling ratio (the kernel has 64 × q + 3 taps). At the
+start, and after a gap, the history is the first sample of the block
+repeated, so a DC input is exact from the first sample.
+
+**Why.** `antialias_decimate` filters one block alone. `resample_poly`
+reads zeros outside the block, so the samples near each block edge are
+pulled toward 0 V. `SimulatedSensor` does not use this filter, so no
+simulated test showed it. Measured through `_streaming_callback` at
+q = 3 (195 taps), against one continuous filter run, 2026-12-03:
+
+| Signal | Error at a block edge, per-block filter | Error in the block interior |
+|---|---|---|
+| −10 V DC | 3500 mV (sample 0 reads −6.5 V) | 0.0 mV |
+| 1000 mV tone, 30.3 Hz | 322 mV | 0.0 mV |
+| Bearing-like signal (shaft tone, noise, 107 Hz impacts) | 114 mV | 0.0 mV |
+
+About 29 samples (1.1 ms) at each end of each block were wrong. On the
+bearing-like signal the overall changed +0.002 %, crest factor and
+kurtosis less than 0.01 %, because the Hann taper is near zero at the
+frame edges. Tachometer edge counts and RPM did not change (rising,
+falling and idle-high pulse trains at 3000 RPM). The time waveform and
+any DC level were wrong at the block edges.
+
+**Stored hardware frames show it.** The RMS at each sample index, over
+many stored frames, divided by the RMS of the block interior:
+
+| Frames | Sample 0 | Sample 1 |
+|---|---|---|
+| 38 400 frames of 25600 samples, 4 field files | 0.70 | 1.07 |
+| 4 536 frames of 8192 samples, 44 field files | 0.70 | 1.01 |
+| Model, per-block filter, DC input, q = 3 | 0.65 | 1.09 |
+| Model, per-block filter, white noise, q = 3 | 0.79 | 1.05 |
+
+**After the change.** The stitched stream equals the continuous run to
+1e-9 mV for DC, an off-bin tone and the bearing-like signal, at q = 2, 3
+and 8 (`tests/test_measurement_validity.py`, "Anti-alias continuity across
+blocks"). Each of those tests fails with the per-block filter. Cost, one
+block of 3200 output samples, 8 channels, i7-1260P: 2.22 ms before,
+2.21 ms after. Not measured on a Pi. No hardware check yet: the AWG
+loopback with a DC offset is open.
+
 ---
 
 ## 6. Testing

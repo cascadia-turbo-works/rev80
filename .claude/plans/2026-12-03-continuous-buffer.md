@@ -80,8 +80,8 @@ files, one step at a time, each with an equality test against the old path.
      about L − 1 history samples (L = 64·factor + 3 taps).
    - At start and after a gap the history is the first sample of the block
      repeated (edge value), not zeros: a DC input is exact from sample 0.
-   - The delay is ⌈(L − 1)/2 / factor⌉ output samples: about 33 samples,
-     1.3 ms at OSR 3. It is a constant time shift of the whole stream.
+   - The delay is ⌊half_len / factor⌋ = 32 output samples, 1.25 ms, at
+     each OSR (L = 64·factor + 3). It is a constant time shift of the whole stream.
      `rel_time` comes from the wall clock and its jitter is larger; it is
      not corrected.
 2. `PicoScopeStream` uses one `StreamDecimator` for each stream. Reset it

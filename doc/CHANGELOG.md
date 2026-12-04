@@ -9,6 +9,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### feat/continuous-buffer — anti-alias continuity across blocks (2026-12-03)
+
+#### Fixed
+- The anti-alias filter of `PicoScopeStream` filtered each block alone and
+  read zeros outside it. About 29 samples at each end of each block were
+  wrong: −6.5 V for a −10 V DC input at sample 0 (q = 3), 322 mV on a
+  1000 mV tone. Stored hardware frames show it: sample 0 has 0.70 of the
+  interior RMS over 38 400 field frames. The overall changed +0.002 %, crest
+  factor and kurtosis less than 0.01 %; tachometer readings did not change.
+  The time waveform and DC levels were wrong at the block edges.
+- `StreamDecimator` carries the filter history from block to block. The
+  stream now equals one continuous filter run, 1.25 ms late (32 samples).
+  The cost is the same (2.21 ms for 8 channels, 3200 samples). Not checked
+  on hardware. CONTRIBUTING E24.
+
 ### feat/waterfall — waterfall draw budget (2026-12-02)
 
 #### Changed

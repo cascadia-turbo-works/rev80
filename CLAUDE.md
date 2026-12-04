@@ -71,7 +71,10 @@ stage-by-stage chain are "4.1 Threads and data flow" and "4.3 The measurement
 chain, stage by stage". The facts that an agent gets wrong most often:
 
 - **Acquisition thread.** `PicoScopeStream` converts ADC counts to mV
-  (`_adc_to_mv`), anti-alias filters and decimates to the raw rate, and calls
+  (`_adc_to_mv`), anti-alias filters and decimates to the raw rate with
+  the filter history carried from block to block (`StreamDecimator`;
+  never filter one block alone: CONTRIBUTING.md, "E24. Anti-alias
+  continuity across blocks"), and calls
   `DataCollector.receive_data` directly. `VibeSensor._callback` serves
   `SimulatedSensor` only.
 - **`receive_data` keeps the samples in mV.** `VibeSample.unit` is always
