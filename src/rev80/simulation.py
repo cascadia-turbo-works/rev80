@@ -404,12 +404,16 @@ class SimulatedSensor:
         """
         self._running = True
         try:
-            # rel_time is the time since the stream start, as on the PicoScope.
-            t_start = time.monotonic()
-            next_due = t_start
+            # rel_time counts from the first block, which has rel_time 0, as
+            # on the PicoScope.
+            next_due = time.monotonic()
+            t_zero = None
             while self._running:
-                self.callback(self._sample(), self.config.raw_blocksize,
-                              time.monotonic() - t_start, 'OKAY')
+                block = self._sample()
+                now = time.monotonic()
+                if t_zero is None:
+                    t_zero = now
+                self.callback(block, self.config.raw_blocksize, now - t_zero, 'OKAY')
                 # Emit blocks at the rate real hardware would. Sleeping the
                 # remaining time rather than a fixed interval keeps the block
                 # rate honest when generation itself is slow.

@@ -38,6 +38,43 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   −8.73 dB) and a 1000 Hz tone −0.10 dB (was −2.04 dB). Both are now inside
   the ±10 % of ISO 2954.
 
+### feat/r47-settling — R47: frame time from the first frame (2026-12-02)
+
+#### Changed
+- `rel_time` counts from the first frame of the stream: that frame has
+  `rel_time` 0. Before, `PicoScopeStream` counted from `start()`, so the
+  first frame got the start latency plus one frame time, and the trend
+  and the waterfall did not start at 0. The simulated stream gave the
+  first frame its generation time (a few ms). A recovery keeps the time
+  base, so a device gap still shows as a jump.
+
+#### Added
+- `scripts/settling-probe`: starts the stream several times on a scope
+  and prints the overall of each early frame against the settled value
+  of its run, and the frame from which all runs are within a tolerance.
+
+#### Measured (simulation, R47)
+- The digital chain is not the cause of the high first frame. Frames 0
+  to 3 after a start, 203.3 Hz tone, 2000 Hz F_max, 2 Hz bins, overall
+  error against the true RMS:
+
+  | DC offset | High-pass | Frame 0 | Frames 1 to 3 |
+  |---|---|---|---|
+  | 0 mV | 2 Hz | +0.000 % | +0.000 % |
+  | 0 mV | 10 Hz | +0.000 % | -0.000 % |
+  | 1000 mV | 2 Hz | +0.000 % | +0.000 % |
+  | 1000 mV | 10 Hz | +0.000 % | -0.000 % |
+
+  The high-pass state is seeded from the block mean, and the anti-alias
+  FIR has no state between blocks (its edge effect is the same in every
+  frame). The remaining candidate is analog: the scope AC coupling or
+  the IEPE coupler.
+
+#### Measured (hardware, 2026-12-04)
+- 4824A, band 10 to 1000 Hz, 1 s frames, 5 starts. A 500 mV/g sensor on a
+  running machine: frame 0 within ±2 % in acceleration and +2 to +4 % in
+  velocity; frame 1 within 1 %.
+
 ### feat/plot-setup — R80: edit the chart layout on the main window (2026-12-03)
 
 #### Added

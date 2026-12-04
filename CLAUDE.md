@@ -359,7 +359,9 @@ Read these before you change the code nearby. The status is in
 - **"No signal" and "stopped" are not distinguishable** from a flat block.
   Tracked as R45.
 - **The first frame of a stream reads about 2x high** on the overall and is
-  shown, trended and alarmed on. Tracked as R47.
+  shown, trended and alarmed on. The digital chain reads 0.000 % on frame 0
+  in simulation, so the cause is analog; measure it with
+  `scripts/settling-probe`. Tracked as R47.
 - **`DataCollector` has no lock.** The acquisition thread appends to the
   cache while the main thread reads it. The session reprocess thread loads
   its own collector, but it calls dearpygui and the sensor registry from
