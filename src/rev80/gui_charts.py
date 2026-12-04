@@ -429,10 +429,18 @@ class ChartsView:
                                         tag=ui.chart_one_x(cid, ch), parent=y_axis)
         if spec.chart_type == 'trend' and spec.show_rpm and spec.tach_channel is not None:
             if dpg.does_item_exist(ui.chart_axis(cid, 'y2')):
-                tag = ui.chart_rpm(cid)
-                dpg.add_line_series([], [], tag=tag, parent=ui.chart_axis(cid, 'y2'),
-                                    label=f'{self.collector.config.name_for(spec.tach_channel)}'
-                                          f' shaft speed')
+                y2 = ui.chart_axis(cid, 'y2')
+                name = self.collector.config.name_for(spec.tach_channel)
+                dpg.add_line_series([], [], tag=ui.chart_rpm(cid), parent=y2,
+                                    label=f'{name} shaft speed')
+                # One label for both parts: one legend entry hides both.
+                flag_label = f'{name} not steady, 10-90 %'
+                dpg.add_error_series([], [], [], [], tag=ui.chart_rpm_flag(cid, 'bar'),
+                                     parent=y2, label=flag_label)
+                dpg.add_scatter_series([], [], tag=ui.chart_rpm_flag(cid, 'marker'),
+                                       parent=y2, label=flag_label)
+                for part in ('bar', 'marker'):
+                    dpg.bind_item_theme(ui.chart_rpm_flag(cid, part), self._rpm_flag_theme())
 
     def _build_envelope_controls(self, spec) -> None:
         # A bearing defect's impulses ring a housing resonance at 2-20 kHz
@@ -816,17 +824,58 @@ class ChartsView:
             self._draw_rpm(spec)
 
     def _draw_rpm(self, spec) -> None:
-        """Shaft speed on y2: usable readings only, in the rotation unit. No unit scaling."""
-        from rev80.util import DEFAULT_ROTATION_UNIT, rotation_from_rpm
+        """Shaft speed on y2, in the rotation unit. No unit scaling.
+
+        One line through every reading. A reading that is not 'ok' also gets
+        an open circle and a bar from the 10th to the 90th percentile of the
+        speed in its frame.
+        """
+        from rev80.tach import QUALITY_OK
+        from rev80.util import DEFAULT_ROTATION_UNIT, rotation_scale
         unit = self.collector.config.rotation_unit or DEFAULT_ROTATION_UNIT
-        times, rpm = self.collector.get_rpm_trend().get(spec.tach_channel, ([], []))
+        scale = rotation_scale(unit) / 60.0
+        trend = self.collector.get_rpm_trend().get(spec.tach_channel)
         xs, ys = [], []
-        for t, r in zip(times, rpm):
-            v = rotation_from_rpm(r, unit)
-            if v is not None and math.isfinite(v):
+        fx, fy, below, above = [], [], [], []
+        if trend is not None:
+            for t, r, p10, p90, q in zip(*trend):
+                v = float(r) * scale
+                if not math.isfinite(v):
+                    continue
                 xs.append(float(t))
-                ys.append(float(v))
-        self._set(ui.chart_rpm(spec.chart_id), [xs, ys])
+                ys.append(v)
+                if q != QUALITY_OK and math.isfinite(p10) and math.isfinite(p90):
+                    fx.append(float(t))
+                    fy.append(v)
+                    below.append(max(0.0, v - float(p10) * scale))
+                    above.append(max(0.0, float(p90) * scale - v))
+        cid = spec.chart_id
+        if not dpg.does_item_exist(ui.chart_rpm(cid)):
+            return
+        # The flag series are built with the line: one lookup for the three.
+        dpg.set_value(ui.chart_rpm(cid), [xs, ys])
+        dpg.set_value(ui.chart_rpm_flag(cid, 'marker'), [fx, fy])
+        dpg.set_value(ui.chart_rpm_flag(cid, 'bar'), [fx, fy, below, above])
+
+    def _rpm_flag_theme(self) -> int:
+        """Open circle and error bar of a flagged shaft speed, made once."""
+        theme = getattr(self, '_rpm_flag_theme_id', None)
+        if theme is None or not dpg.does_item_exist(theme):
+            colour = _c('YELLOW')
+            with dpg.theme() as theme:
+                with dpg.theme_component(dpg.mvAll):
+                    dpg.add_theme_style(dpg.mvPlotStyleVar_Marker, dpg.mvPlotMarker_Circle,
+                                        category=dpg.mvThemeCat_Plots)
+                    dpg.add_theme_style(dpg.mvPlotStyleVar_MarkerSize, 4,
+                                        category=dpg.mvThemeCat_Plots)
+                    dpg.add_theme_color(dpg.mvPlotCol_MarkerOutline, colour,
+                                        category=dpg.mvThemeCat_Plots)
+                    dpg.add_theme_color(dpg.mvPlotCol_MarkerFill, (0, 0, 0, 0),
+                                        category=dpg.mvThemeCat_Plots)
+                    dpg.add_theme_color(dpg.mvPlotCol_ErrorBar, colour,
+                                        category=dpg.mvThemeCat_Plots)
+            self._rpm_flag_theme_id = theme
+        return theme
 
     def _draw_orbit(self, spec, snapshot) -> None:
         """Channel Y against channel X, the same frame, each in its record unit."""
@@ -1087,6 +1136,8 @@ class ChartsView:
                 self._set(ui.chart_series(cid, ch), [[], []])
                 self._set(ui.chart_one_x(cid, ch), [[]])
             self._set(ui.chart_rpm(cid), [[], []])
+            self._set(ui.chart_rpm_flag(cid, 'marker'), [[], []])
+            self._set(ui.chart_rpm_flag(cid, 'bar'), [[], [], [], []])
             if spec.chart_type == 'summary':
                 self._update_cards(spec, dict.fromkeys(self._series_channels(spec)))
             for sub in range(len(self._plot_axes.get(cid, []))):

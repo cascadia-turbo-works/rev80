@@ -15,8 +15,9 @@ Every edit makes a new `ChartSet`, makes it the layout in effect and, with a
 device connected, saves it to `charts.yaml`. With a file on screen only the
 layout in effect changes: a file's layout must never reach `charts.yaml`.
 No pane is lost: a pane taken out of a frame goes to no page, and every
-frame selector lists it. During a recording the editor is locked, as the
-Charts setup button is: a recording ends edit mode and hides its tab.
+frame selector lists it. A recording does not lock the editor: the layout
+changes only the display, and the acquisition thread fills the frame cache
+while the plots are edited. The session file keeps the layout at its start.
 
 Render thread only. `view` is the `ChartsView`; its host is the GUI.
 """
@@ -64,7 +65,6 @@ class PageEditor:
 
     def __init__(self, view):
         self.view = view
-        self.locked = False
         # Edit mode: the edit controls and the chart cards show.
         self.editing = False
         # The settings rows and frame headers, shown in edit mode only.
@@ -76,8 +76,6 @@ class PageEditor:
         # page id -> a note on the last edit, shown in the settings row. It
         # stays over the rebuild that the edit makes, until the next edit.
         self._notes: dict[str, str] = {}
-        # The controls that a recording locks, of the widgets on screen.
-        self._controls: list = []
 
     @property
     def collector(self):
@@ -93,26 +91,19 @@ class PageEditor:
 
     def forget(self) -> None:
         """The widgets are built again: drop the old controls."""
-        self._controls.clear()
         self._panels.clear()
         self.cards.forget()
-
-    def _control(self, tag):
-        self._controls.append(tag)
-        if self.locked:
-            dpg.configure_item(tag, enabled=False)
-        return tag
 
     def build_add_tab(self) -> None:
         """The "+" tab and the "Edit layout" tab at the end of the tab bar."""
         dpg.add_tab_button(label='+', tag=ui.NEW_PAGE_BUTTON, parent=ui.MAIN_CHART_TAB_BAR,
                            trailing=True, no_reorder=True,
-                           show=self.editing and not self.locked,
+                           show=self.editing,
                            callback=lambda: self.add_page())
         self.host._tooltip(ui.NEW_PAGE_BUTTON, "New page")
         dpg.add_tab_button(label=EDIT_LABEL, tag=ui.EDIT_LAYOUT_BUTTON,
                            parent=ui.MAIN_CHART_TAB_BAR, trailing=True, no_reorder=True,
-                           show=not self.locked, callback=lambda: self.toggle_editing())
+                           callback=lambda: self.toggle_editing())
         self.host._tooltip(ui.EDIT_LAYOUT_BUTTON, "Ctrl+L")
         self._show_editing()
         if self.editing:
@@ -131,9 +122,7 @@ class PageEditor:
         return ui.EDIT_LAYOUT_THEME
 
     def toggle_editing(self) -> None:
-        """Start or end edit mode. Refused during a recording."""
-        if self._refused():
-            return
+        """Start or end edit mode."""
         self.set_editing(not self.editing)
 
     def set_editing(self, on: bool) -> None:
@@ -144,7 +133,7 @@ class PageEditor:
         edit mode in which a card changed a pane: its plots are built again.
         """
         was = self.editing
-        self.editing = bool(on) and not self.locked
+        self.editing = bool(on)
         if self.editing:
             self._show_editing()
             if not was:
@@ -171,7 +160,7 @@ class PageEditor:
                 if dpg.does_item_exist(tag):
                     dpg.configure_item(tag, show=show)
         if dpg.does_item_exist(ui.NEW_PAGE_BUTTON):
-            dpg.configure_item(ui.NEW_PAGE_BUTTON, show=on and not self.locked)
+            dpg.configure_item(ui.NEW_PAGE_BUTTON, show=on)
         if dpg.does_item_exist(ui.EDIT_LAYOUT_BUTTON):
             dpg.configure_item(ui.EDIT_LAYOUT_BUTTON, label=DONE_LABEL if on else EDIT_LABEL)
             dpg.bind_item_theme(ui.EDIT_LAYOUT_BUTTON, self._editing_theme() if on else 0)
@@ -196,16 +185,15 @@ class PageEditor:
             name = dpg.add_input_text(tag=ui.page_field(pid, 'name'), default_value=page.name,
                                       width=_NAME_W, user_data=pid)
             dpg.bind_item_handler_registry(name, self._name_handlers())
-            self._control(name)
             dpg.add_text("Layout")
-            self._control(dpg.add_combo(
+            dpg.add_combo(
                 presets, tag=ui.page_field(pid, 'preset'), default_value=page.preset,
                 width=_PRESET_W, callback=lambda s, a, u: self.set_preset(u, a),
-                user_data=pid))
-            remove = self._control(dpg.add_button(
+                user_data=pid)
+            remove = dpg.add_button(
                 label=icons.IC['delete'], tag=ui.page_field(pid, 'remove'),
                 width=icons.ICON_BUTTON_W, callback=lambda s, a, u: self.remove_page(u),
-                user_data=pid))
+                user_data=pid)
             if n_pages <= 1:
                 dpg.configure_item(remove, enabled=False)
             self.host._tooltip(remove, "Remove page")
@@ -219,12 +207,12 @@ class PageEditor:
         items = [gui_pages.EMPTY_LABEL] + list(labels.values()) + list(new_pane_items())
         with dpg.group(horizontal=True, show=self.editing) as header:
             self._panels.append(header)
-            self._control(dpg.add_combo(
+            dpg.add_combo(
                 items, tag=ui.frame_control(pid, frame, 'select'),
                 default_value=labels.get(cid, gui_pages.EMPTY_LABEL),
                 width=-3 * _HEADER_BUTTON_W,
                 callback=lambda s, a, u: self.set_frame(u[0], u[1], a),
-                user_data=(pid, frame)))
+                user_data=(pid, frame))
             for what, glyph, tip, cb in (
                     ('split_h', 'split_h', "Split horizontal",
                      lambda u: self.split(u[0], u[1], splits.H)),
@@ -234,36 +222,13 @@ class PageEditor:
                      lambda u: self.close(u[0], u[1]))):
                 # The action goes in user_data: dearpygui counts the
                 # parameters of a callback and fills a fourth with None.
-                tag = self._control(dpg.add_button(
+                tag = dpg.add_button(
                     label=icons.IC[glyph], tag=ui.frame_control(pid, frame, what),
                     width=icons.ICON_BUTTON_W, user_data=(cb, (pid, frame)),
-                    callback=lambda s, a, u: u[0](u[1])))
+                    callback=lambda s, a, u: u[0](u[1]))
                 self.host._tooltip(tag, tip)
             if len(page.frames) <= 1:
                 dpg.configure_item(ui.frame_control(pid, frame, 'close'), enabled=False)
-
-    def set_locked(self, locked: bool) -> None:
-        """Lock (or unlock) every edit control: a recording is in progress."""
-        self.locked = bool(locked)
-        if self.locked:
-            self.set_editing(False)
-        if dpg.does_item_exist(ui.EDIT_LAYOUT_BUTTON):
-            dpg.configure_item(ui.EDIT_LAYOUT_BUTTON, show=not self.locked)
-        self._show_editing()
-        for tag in self._controls:
-            if dpg.does_item_exist(tag):
-                dpg.configure_item(tag, enabled=not self.locked)
-        if not self.locked:
-            # The remove and close buttons have their own rule.
-            pages = self.view._pages
-            for page in pages:
-                tag = ui.page_field(page.page_id, 'remove')
-                if dpg.does_item_exist(tag):
-                    dpg.configure_item(tag, enabled=len(pages) > 1)
-                for i in range(len(page.frames)):
-                    tag = ui.frame_control(page.page_id, i, 'close')
-                    if dpg.does_item_exist(tag):
-                        dpg.configure_item(tag, enabled=len(page.frames) > 1)
 
     # ------------------------------------------------------------------
     # Edits
@@ -296,8 +261,6 @@ class PageEditor:
 
         The plots are built again when edit mode ends.
         """
-        if self._refused():
-            return
         self._commit(cs, rebuild=False)
         self._stale = True
 
@@ -310,15 +273,8 @@ class PageEditor:
             if pid is not None:
                 self._notes[pid] = f'Not saved: {exc}'
 
-    def _refused(self) -> bool:
-        if self.locked:
-            log.info("Page edit refused: a recording is in progress")
-        return self.locked
-
     def add_page(self) -> None:
         """A new page 'View <n>' at the end, one frame, no pane; it is selected."""
-        if self._refused():
-            return
         cs = self._editable()
         cs = cs.with_new_page(rev80_charts.next_page_name(cs))
         self._commit(cs, select=cs.pages[-1].page_id)
@@ -327,7 +283,7 @@ class PageEditor:
         """Remove page `pid`; its panes go to no page. The last page stays."""
         cs = self._editable()
         page = cs.page(pid)
-        if self._refused() or page is None or len(cs.pages) <= 1:
+        if page is None or len(cs.pages) <= 1:
             return
         i = cs.pages.index(page)
         names = [cs.chart(c).name for c in page.frames if c is not None]
@@ -340,7 +296,7 @@ class PageEditor:
         """A new tab label; no rebuild, so the zoom of the plots stays."""
         cs = self._editable()
         page = cs.page(pid)
-        if self._refused() or page is None:
+        if page is None:
             return
         name = str(name).strip() or page.name
         if name == page.name:
@@ -352,7 +308,7 @@ class PageEditor:
     def set_preset(self, pid: str, preset: str) -> None:
         cs = self._editable()
         page = cs.page(pid)
-        if (self._refused() or page is None or preset == page.preset
+        if (page is None or preset == page.preset
                 or preset not in rev80_charts.PRESETS):
             return
         before = {c.chart_id for c in cs.unplaced()}
@@ -367,7 +323,7 @@ class PageEditor:
         """
         cs = self._editable()
         page = cs.page(pid)
-        if self._refused() or page is None or not 0 <= frame < len(page.frames):
+        if page is None or not 0 <= frame < len(page.frames):
             return
         by_label = {v: k for k, v in rev80_charts.pane_labels(cs).items()}
         new_type = new_pane_items().get(label)
@@ -394,14 +350,14 @@ class PageEditor:
 
     def split(self, pid: str, frame: int, direction: str) -> None:
         cs = self._editable()
-        if self._refused() or cs.page(pid) is None:
+        if cs.page(pid) is None:
             return
         self._commit(cs.split_frame(pid, frame, direction))
 
     def close(self, pid: str, frame: int) -> None:
         cs = self._editable()
         page = cs.page(pid)
-        if self._refused() or page is None or len(page.frames) <= 1:
+        if page is None or len(page.frames) <= 1:
             return
         out = page.frames[frame]
         note = f'{cs.chart(out).name} is not on a page now' if out is not None else ''
@@ -421,7 +377,7 @@ class PageEditor:
         if grid is None or not dpg.is_mouse_button_released(dpg.mvMouseButton_Left):
             return
         changes = gui_pages.dragged(grid)
-        if not changes or self.locked:
+        if not changes:
             return
         cs = self._editable()
         if cs.page(pid) is None:

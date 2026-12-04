@@ -278,7 +278,7 @@ def test_changing_the_band_invalidates_the_cached_overall():
 # ===========================================================================
 
 def test_highpass_knee_sits_below_the_declared_edge():
-    """The knee is 0.8342 x the band edge (8.342 Hz for a 10 Hz edge).
+    """The knee is 0.7572 x the band edge (7.572 Hz for a 10 Hz edge).
 
     A 4th-order Butterworth with its knee at 10 Hz is -3 dB at 10 Hz, inside
     the band that ISO 2954 requires flat.
@@ -287,12 +287,15 @@ def test_highpass_knee_sits_below_the_declared_edge():
                         maxfreq=1000, binsize=2.0)
     knee = dc.highpass_knee_hz(dc.config.samplerate)
     assert knee < 10.0
-    assert knee == pytest.approx(10.0 * 0.8342, rel=1e-3)
+    assert knee == pytest.approx(10.0 * 0.7572, rel=1e-3)
 
 
 @pytest.mark.parametrize('fc', [2.0, 5.0, 10.0, 20.0])
 def test_highpass_response_at_the_declared_edge_is_within_tolerance(fc):
-    """The response at the band edge is 0.9 (-10 %, ISO 2954), not -3 dB."""
+    """The response at the band edge is 0.95 (-0.45 dB), not -3 dB.
+
+    ISO 2954 allows -10 % over the whole chain; the high-pass takes half.
+    """
     import scipy.signal
 
     dc = make_collector(highpass_enabled=True, highpass_fc=fc,
@@ -302,7 +305,7 @@ def test_highpass_response_at_the_declared_edge_is_within_tolerance(fc):
     w, h = scipy.signal.sosfreqz(sos, worN=[fc], fs=fs)
     mag = float(np.abs(h[0]))
     assert 0.9 <= mag <= 1.0, f'{fc} Hz edge magnitude {mag:.4f}'
-    assert mag == pytest.approx(0.9, abs=0.01)
+    assert mag == pytest.approx(0.95, abs=0.005)
 
 
 def test_highpass_still_rejects_well_below_the_edge():

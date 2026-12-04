@@ -5,6 +5,8 @@ locked to the vibration channel's shaft rate cannot validate the tach: a broken
 detector and a correct one both return a plausible number.
 """
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
@@ -212,3 +214,33 @@ def test_bearing_vibration_unchanged_when_shaft_phase_is_not_given():
     a = sim.GenerateBearingVibration(_raw(cfg), seed=42)
     b = sim.GenerateBearingVibration(_raw(cfg), seed=42)
     assert np.array_equal(a, b)
+
+
+# --- stream time base ----------------------------------------------------
+
+def test_simulated_stream_first_block_has_rel_time_zero(monkeypatch):
+    """rel_time counts from the first block, as on the PicoScope.
+
+    The clock moves 0.3 s at each read. Before, the time to make the first
+    block went into its rel_time.
+    """
+    now = [50.0]
+
+    def monotonic():
+        now[0] += 0.3
+        return now[0]
+
+    monkeypatch.setattr(sim, 'time', SimpleNamespace(monotonic=monotonic,
+                                                     sleep=lambda s: None))
+    times = []
+
+    def callback(data, frames, rel_time, status):
+        times.append(rel_time)
+        if len(times) == 3:
+            s._running = False
+
+    s = sim.SimulatedSensor(_cfg(binsize=8.0), sensor=None, callback=callback)
+    s._stream()
+
+    assert times[0] == 0.0
+    assert 0.0 < times[1] < times[2]

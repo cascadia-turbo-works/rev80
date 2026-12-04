@@ -103,7 +103,8 @@ chain, stage by stage". The facts that an agent gets wrong most often:
   summary. The main window edits the pages in edit mode
   (`gui_page_editor`, Ctrl+L), with the Charts-tab card in each frame
   (`gui_frame_cards`): each edit saves `charts.yaml` only with a device
-  connected, and a recording ends edit mode. **The channel
+  connected. A recording does not lock the editor: the layout is
+  display only, and the session keeps its start layout. **The channel
   sets the unit and mode** (Channels tab, the record view); a chart has
   none. Every series and summary card is its channel's record view; an
   envelope series is the sensor quantity in the channel's mode. A chart
@@ -169,15 +170,18 @@ section 5, under the title given.
 ### Measurement chain
 
 - **`highpass_fc` is the declared lower band edge, not the -3 dB knee.**
-  `highpass_knee_hz()` puts the knee at 0.834 x the edge (order 4). A filter
-  designed at the edge reads 29 % low there. "E8.3. Knee below the band edge".
+  `highpass_knee_hz()` puts the knee at 0.757 x the edge (order 4, -0.45 dB
+  at the edge). A filter designed at the edge reads 29 % low there. "E8.3. Knee below the band edge".
 - **The high-pass is stateful in `receive_data` only.** `filter_block(...,
   stateful=True)` must run once for each frame, in order. Replay seeds the
   state from the block mean. "E8.1. Stateful filter", "E8.2. Seed from the
   block mean".
 - **The overall is measured over the declared band** (`config.band`) from one
   Hann-tapered, band-masked transform, for all five integration orders,
-  order 0 included. "E9. Tapers for integration", "E10. Band RMS".
+  order 0 included. The mask keeps one guard bin outside each edge and
+  compares bin centres with a half-bin margin, so it does not depend on the
+  clock error of the achieved rate. "E9. Tapers for integration", "E10. Band
+  RMS".
 - **Average in the power domain**: mean of |X|^2, square root at the end.
   An average of magnitudes reads about 11 % low on a noise floor and looks
   correct on a tone.
@@ -207,8 +211,12 @@ pipeline", and README.md, "Tachometer".
 - **`rpm` is `None`, never `0.0`,** when there is no reading. "No signal" and
   "stopped" are different facts.
 - **Only a usable reading** (`TachResult.is_usable`, quality `'ok'`) goes to
-  the speed gate and the RPM trend. `'inconsistent'` and `'unsteady'`
-  readings have an `rpm` but must not reach a trend, baseline or alarm.
+  the speed gate, a baseline or an alarm. `'inconsistent'` and `'unsteady'`
+  readings have an `rpm`; **the RPM trend gets every reading** at or above
+  `slowest_rpm_for()` (`DataCollector.trends_reading`), with its quality
+  and its 10-90 % speed range (`TachResult.rpm_spread`). A startup or a
+  coastdown is `'unsteady'`. The chart marks a flagged point; it is never
+  a gate input.
 - **The gate is `MIN_REVS` = 2.0 whole revolutions** (`min_edges_for(ppr)`),
   not a fixed edge count. Nine edges of a 6 ppr encoder are 1.33 turns and
   give no reading. "E14.4. One pulse per revolution and `MIN_REVS`".
@@ -358,7 +366,9 @@ Read these before you change the code nearby. The status is in
 - **"No signal" and "stopped" are not distinguishable** from a flat block.
   Tracked as R45.
 - **The first frame of a stream reads about 2x high** on the overall and is
-  shown, trended and alarmed on. Tracked as R47.
+  shown, trended and alarmed on. The digital chain reads 0.000 % on frame 0
+  in simulation, so the cause is analog; measure it with
+  `scripts/settling-probe`. Tracked as R47.
 - **`DataCollector` has no lock.** The acquisition thread appends to the
   cache while the main thread reads it. The session reprocess thread loads
   its own collector, but it calls dearpygui and the sensor registry from

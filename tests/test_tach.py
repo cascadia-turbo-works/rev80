@@ -337,6 +337,33 @@ def test_speed_ramp_across_the_block_is_flagged_unsteady():
     assert r.rpm is not None, 'an unsteady frame still reports its mean rate'
 
 
+def _ramped_pulses(f0: float, ramp: float, dur: float = 1.0):
+    """Pulses whose rate rises linearly by `ramp` (fraction) over the block."""
+    n = int(HW_FS * dur)
+    t = np.arange(n) / HW_FS
+    phase = 2 * np.pi * f0 * (t + ramp * t * t / (2 * dur))
+    return np.where(np.mod(phase, 2 * np.pi) < 2 * np.pi * 0.05,
+                    AMPL_MV, 0.0) + OFFSET_MV - AMPL_MV / 2.0
+
+
+@pytest.mark.parametrize('ramp_pct', [1.5, 3.0])
+def test_drift_is_the_speed_change_over_the_block(ramp_pct):
+    """speed_drift_pct is the change over the block, so a 1.5 % ramp is 'unsteady'.
+
+    The half-block statistic alone reads half the change: on a 4824A an AWG
+    ramp of 1.4 % gave 0/12 'unsteady' frames against the 1.0 % limit.
+    """
+    r = tach.tach_result(_ramped_pulses(30.0, ramp_pct / 100.0), HW_FS,
+                         ch=0, rel_time=0.0)
+    assert r.speed_drift_pct == pytest.approx(ramp_pct, rel=0.2)
+    assert r.quality == 'unsteady'
+
+
+def test_a_ramp_below_the_limit_stays_ok():
+    r = tach.tach_result(_ramped_pulses(30.0, 0.005), HW_FS, ch=0, rel_time=0.0)
+    assert r.quality == 'ok'
+
+
 def test_drift_is_reported_signed_so_the_direction_is_recoverable():
     x = make_pulses(1800.0, HW_FS)
     assert tach.tach_result(x, HW_FS, ch=0, rel_time=0.0).speed_drift_pct == (
@@ -573,3 +600,45 @@ def test_block_opening_mid_pulse_contributes_no_partial_width():
     rolled = np.roll(x, -int(0.25 * HW_FS / 30.0))
     r = tach.tach_result(rolled, HW_FS)
     assert r.duty_cycle == pytest.approx(duty, abs=0.02)
+
+
+# --- rpm_spread: the error bar of a flagged trend point -----------------------
+
+def _result_from_edges(edge_times_s, ppr=1):
+    fs = 25600.0
+    return tach.estimate_rpm(np.asarray(edge_times_s) * fs, fs,
+                             settings=tach.TachSettings(pulses_per_rev=ppr))
+
+
+def test_rpm_spread_of_a_steady_shaft_is_its_speed():
+    res = _result_from_edges(np.arange(31) / 30.0)          # 1800 RPM
+    lo, hi = res.rpm_spread
+    assert lo == pytest.approx(1800.0, rel=1e-9)
+    assert hi == pytest.approx(1800.0, rel=1e-9)
+
+
+def test_rpm_spread_of_a_ramp_holds_the_10_and_90_percentiles():
+    # Revolution k at cycles(t) = f0 t + a t^2 / 2: 25 to 35 rev/s in 1 s.
+    f0, a = 25.0, 10.0
+    k = np.arange(31)
+    t = (-f0 + np.sqrt(f0 * f0 + 2.0 * a * k)) / a
+    res = _result_from_edges(t)
+    assert res.quality == tach.QUALITY_UNSTEADY
+    speeds = 60.0 / np.diff(t)
+    lo, hi = res.rpm_spread
+    assert lo == pytest.approx(np.percentile(speeds, 10.0))
+    assert hi == pytest.approx(np.percentile(speeds, 90.0))
+    assert lo < res.rpm < hi
+
+
+def test_rpm_spread_uses_whole_revolutions():
+    """Unequal line spacing of a 4 ppr encoder does not widen the bar."""
+    lines = np.array([0.0, 0.22, 0.5, 0.78])                 # of one revolution
+    t = (np.arange(10)[:, None] + lines[None, :]).ravel() / 30.0
+    lo, hi = _result_from_edges(t, ppr=4).rpm_spread
+    assert lo == pytest.approx(1800.0, rel=1e-9)
+    assert hi == pytest.approx(1800.0, rel=1e-9)
+
+
+def test_rpm_spread_is_none_without_a_reading():
+    assert _result_from_edges([0.0, 0.1]).rpm_spread is None

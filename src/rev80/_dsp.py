@@ -63,36 +63,58 @@ def integrate_rfft(rfft_vals: np.ndarray, freq: np.ndarray, n_ord: int,
     return np.fft.irfft(rfft_vals * transfer, n=n_out)
 
 
-# Passband amplitude tolerance at the declared band edge. ISO 2954 requires
-# +/-10 % across the declared band, edges included. A knee on the edge is
-# -3 dB (29 % low) there. Evidence: CONTRIBUTING.md, "E8.3. Knee below the
-# band edge".
-PASSBAND_TOLERANCE: float = 0.9      # -0.915 dB
+# High-pass response at the declared band edge. ISO 2954 requires +/-10 %
+# across the declared band, edges included. 0.95 (-0.45 dB) leaves the rest
+# of the 10 % to the band mask, the anti-alias filter and the hardware; 0.9
+# used all of it (4424A read -1.05 dB at 10 Hz). Evidence: CONTRIBUTING.md,
+# "E8.3. Knee below the band edge".
+PASSBAND_TOLERANCE: float = 0.95     # -0.446 dB
 
 
 def butter_knee_for_edge(f_edge: float, order: int,
-                         tolerance: float = PASSBAND_TOLERANCE) -> float:
+                         tolerance: 'float | None' = None) -> float:
     """-3 dB knee that puts an order-N Butterworth high-pass at `tolerance` on `f_edge`.
 
     Solves |H(f_edge)| = A for the knee fc:
     ``fc = f_edge * (A**2 / (1 - A**2)) ** (-1 / (2N))``.
-    At order 4 and A = 0.9, fc = 0.8342 * f_edge: a 10 Hz edge gives an
-    8.34 Hz knee and -0.915 dB at 10 Hz. Returns 0.0 if `f_edge` <= 0.
+    At order 4 and A = 0.95, fc = 0.7572 * f_edge: a 10 Hz edge gives a
+    7.57 Hz knee and -0.446 dB at 10 Hz. Returns 0.0 if `f_edge` <= 0.
     Evidence: CONTRIBUTING.md, "E8.3. Knee below the band edge".
     """
     if f_edge <= 0:
         return 0.0
+    if tolerance is None:
+        tolerance = PASSBAND_TOLERANCE
     a2 = float(tolerance) ** 2
     r = a2 / (1.0 - a2)
     return float(f_edge) * r ** (-1.0 / (2 * int(order)))
 
 
+BAND_GUARD_BINS: int = 1
+# Bins kept outside each band edge, for the Hann main lobe of an edge tone.
+# Mask loss at both edges 0.00 to 0.02 dB; a tone 2 bins outside the edge
+# passes at -7.7 dB. Evidence: CONTRIBUTING.md, "E10. Band RMS".
+
+
 def band_mask(freq: np.ndarray, fmin: float, fmax: float) -> np.ndarray:
     """Boolean mask selecting the declared band from an rFFT frequency axis.
 
-    Inclusive at both edges, so a bin centre on an edge stays in the band.
+    The band plus one guard bin outside each edge: a bin is in when its
+    centre is less than `BAND_GUARD_BINS` + 0.5 bins outside an edge. The
+    Hann main lobe of a tone on an edge spans +/-1 bin; without the guard the
+    part outside the edge was lost (-0.79 dB on a bin centre, -2.0 dB off it,
+    4824A). The +0.5 makes the result independent of the clock error of the
+    achieved rate (-320 ppm puts the 10 Hz bin at 9.9968 Hz). The DC bin stays
+    out when the band starts above 0 Hz. Evidence: CONTRIBUTING.md, "E10. Band
+    RMS".
     """
-    return (freq >= float(fmin)) & (freq <= float(fmax))
+    freq = np.asarray(freq, dtype=np.float64)
+    df = float(freq[1] - freq[0]) if freq.size > 1 else 0.0
+    reach = (BAND_GUARD_BINS + 0.5) * df
+    mask = (freq > float(fmin) - reach) & (freq < float(fmax) + reach)
+    if fmin > 0:
+        mask &= freq > 0
+    return mask
 
 
 def crest_factor(x: np.ndarray) -> float:

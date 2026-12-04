@@ -9,6 +9,35 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### feat/plot-setup — fix: the tachometer flags a speed change of 1 % (R63, 2026-12-04)
+
+#### Fixed
+- **A shaft speed change was flagged `unsteady` only at about 2 %, not at
+  the documented 1 %.** The drift value was half the speed change over the
+  frame. Measured with an AWG speed ramp on a 4824A. The drift value is
+  now the speed change over the frame, and the limit stays 1.0 %. Drift
+  values in files written before this change are half the change.
+
+### feat/plot-setup — fix: the overall at the band edges (R35, 2026-12-04)
+
+#### Fixed
+- **A tone at the lower band edge read up to 8.7 dB low on hardware.** The
+  scope samples about 320 ppm slow, so the spectral line of the band edge
+  fell just below it and the overall left it out. The simulator runs at the
+  exact rate and did not show it.
+- **A tone on either band edge read 1 to 2 dB low**, because the overall
+  cut the part of its spectral line outside the edge.
+
+#### Changed
+- The overall keeps one spectral line outside each band edge. A tone one
+  line outside the band now counts at about −2 dB; three lines outside it
+  is below −30 dB.
+- The high-pass loses 0.45 dB at the band edge, not 0.92 dB: the knee
+  moves from 0.834 to 0.757 × the edge (7.57 Hz for a 10 Hz edge).
+- Result on a 4824A, band 10 to 1000 Hz: a 10 Hz tone reads −0.55 dB (was
+  −8.73 dB) and a 1000 Hz tone −0.10 dB (was −2.04 dB). Both are now inside
+  the ±10 % of ISO 2954.
+
 ### feat/continuous-buffer — R84: Capture replaces Single (2026-12-04)
 
 #### Changed
@@ -54,8 +83,79 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   The time waveform and DC levels were wrong at the block edges.
 - `StreamDecimator` carries the filter history from block to block. The
   stream now equals one continuous filter run, 1.25 ms late (32 samples).
-  The cost is the same (2.21 ms for 8 channels, 3200 samples). Not checked
-  on hardware. CONTRIBUTING E24.
+  The cost is the same (2.21 ms for 8 channels, 3200 samples). On a 4824A
+  with an AWG sine and DC offset, sample 0 of a block was wrong by 185 mV
+  and is now wrong by 0.65 mV (the noise). CONTRIBUTING E24.
+
+### feat/rpm-trend-quality — R77: trend every shaft-speed reading (2026-12-02)
+
+#### Changed
+- The RPM trend records every reading at or above the slowest measurable
+  shaft, whatever its quality. Before, an `unsteady` or `inconsistent`
+  reading had an RPM but no trend point, so a startup, a coastdown or a
+  load step left the trend empty. Test ramp, 1200 to 2100 RPM over three
+  2 s frames: 0 points before, 3 points after, each `unsteady`.
+- The speed gate, the reference latch, the baselines and the alarms do not
+  change: they use `ok` readings only, and the gate still fails closed.
+- The trend chart draws one line through all points. A flagged point also
+  has an open circle and a vertical bar from the 10th to the 90th
+  percentile of the speed of each whole revolution in the frame
+  (`TachResult.rpm_spread`). One legend entry hides both.
+- `DataCollector.get_rpm_trend()` returns an `RpmTrend` (`rel_times`,
+  `rpm`, `rpm_p10`, `rpm_p90`, `quality`) for each channel, not a pair.
+
+#### Measured (hardware, 2026-12-04)
+- 4824A, an AWG speed ramp of 3 % per frame: 20 of 20 points trended as
+  `unsteady`, and the speed gate closed on each. A real machine at
+  2602 RPM: 30 of 30 points `ok`.
+
+#### Fixed
+- README "Reading quality" said that a flagged reading goes to the speed
+  gate. It does not.
+
+#### File format
+- Measurement files (version 6, not yet released) store
+  `/tach_trend/{ch}/rpm_p10`, `rpm_p90` and `quality`. A version-6 file
+  without them reads as all `ok`, with no range: such a file held only
+  `ok` readings. Session files do not change: their speed trend is rebuilt
+  from the stored edge times.
+
+### feat/r47-settling — R47: frame time from the first frame (2026-12-02)
+
+#### Changed
+- `rel_time` counts from the first frame of the stream: that frame has
+  `rel_time` 0. Before, `PicoScopeStream` counted from `start()`, so the
+  first frame got the start latency plus one frame time, and the trend
+  and the waterfall did not start at 0. The simulated stream gave the
+  first frame its generation time (a few ms). A recovery keeps the time
+  base, so a device gap still shows as a jump.
+
+#### Added
+- `scripts/settling-probe`: starts the stream several times on a scope
+  and prints the overall of each early frame against the settled value
+  of its run, and the frame from which all runs are within a tolerance.
+
+#### Measured (simulation, R47)
+- The digital chain is not the cause of the high first frame. Frames 0
+  to 3 after a start, 203.3 Hz tone, 2000 Hz F_max, 2 Hz bins, overall
+  error against the true RMS:
+
+  | DC offset | High-pass | Frame 0 | Frames 1 to 3 |
+  |---|---|---|---|
+  | 0 mV | 2 Hz | +0.000 % | +0.000 % |
+  | 0 mV | 10 Hz | +0.000 % | -0.000 % |
+  | 1000 mV | 2 Hz | +0.000 % | +0.000 % |
+  | 1000 mV | 10 Hz | +0.000 % | -0.000 % |
+
+  The high-pass state is seeded from the block mean, and the anti-alias
+  FIR has no state between blocks (its edge effect is the same in every
+  frame). The remaining candidate is analog: the scope AC coupling or
+  the IEPE coupler.
+
+#### Measured (hardware, 2026-12-04)
+- 4824A, band 10 to 1000 Hz, 1 s frames, 5 starts. A 500 mV/g sensor on a
+  running machine: frame 0 within ±2 % in acceleration and +2 to +4 % in
+  velocity; frame 1 within 1 %.
 
 ### feat/plot-setup — R80: edit the chart layout on the main window (2026-12-03)
 
@@ -68,10 +168,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **Custom layouts.** A page is not limited to the presets. A layout that
   you split, close or drag is saved as `custom`.
 - **Drag a frame edge** to change its size, in or out of edit mode. Rev80
-  keeps the new ratios. During a Monitor Mode recording, a drag is not
-  kept.
+  keeps the new ratios.
 - With a device connected, each edit is saved to `charts.yaml` at once.
-  A Monitor Mode recording ends edit mode.
+- You can edit the layout during a Monitor Mode recording. The recording
+  gets every frame, and its session file keeps the layout from its start.
 
 #### Changed
 - Layout format (`charts.yaml`, and the layout in measurement files 6 and
@@ -379,6 +479,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   and 13.2 s after the loss; quit after an idle loss exits cleanly. Before
   the fix the same PC crashed in the driver close call twice on
   2026-10-15.
+- Verified in headless on the same PC by physical unplug (2026-12-04): a
+  loss during a stream recovered 8.8 s after the loss, and the first
+  capture after it is flagged degraded. An unplug with no replug and
+  `device_wait_s: 60` exits with code 3 after 60 s, and the session file
+  reads back.
 
 ## [0.1.4] - 2026-09-30
 

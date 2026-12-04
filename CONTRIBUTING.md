@@ -153,6 +153,7 @@ scripts/
   render_docs.sh           Renders the four published docs to doc/*.pdf
   profile-pipeline         Per-stage timing sweep; see section 7
   validate-streaming-capacity  Continuous-streaming stress test on hardware
+  settling-probe           Overall of the first frames after a start, on hardware (R47)
   advanced_plots.py        Cell-by-cell exploration of an .h5 file
   runtimes.ipynb           Notebook of run-time measurements
 examples/                  Stand-alone vendor and exploration scripts; not part of the package
@@ -203,7 +204,7 @@ doc/
 | `gui_charts.py` | `ChartsView`: one main-window tab for each page of `DataCollector.chart_layout()`, a pane in each frame, the renderers for each chart type, the summary pane (result cards in the record unit of each channel, reflowed to the pane width), the envelope band controls |
 | `gui_waterfall.py` | `WaterfallView`: the waterfall pane (a trend, a region-of-interest strip with a drag rectangle, one waterfall plot for each channel). Keeps the spectrum of each cached frame, so a new frame costs one transform for each channel |
 | `splits.py` | Split trees of a page: `Split`, split and close a frame, ratios, normal form, `matches()` against a preset, the stored list form. No dearpygui import |
-| `gui_page_editor.py` | `PageEditor`: edit mode (the "Edit layout" tab, Ctrl+L), the "+" tab, the settings row of each page and the header of each frame on the main window; the page edits, saved to `charts.yaml` with live data; drag ratios; the recording lock |
+| `gui_page_editor.py` | `PageEditor`: edit mode (the "Edit layout" tab, Ctrl+L), the "+" tab, the settings row of each page and the header of each frame on the main window; the page edits, saved to `charts.yaml` with live data; drag ratios |
 | `gui_frame_cards.py` | `FrameCards`: a `ChartsTab` whose cards show in the frames in edit mode and edit the layout in effect, not a working copy. Its widget tags have their own prefix (`_row_tag()`, `_ch_tag()`) |
 | `gui_pages.py` | Page grids: `split_heights()`, `columns_for()`, `build_grid()` of a split tree (child-window rows for a stacked split, a stretch table for a side-by-side split), `fit()`, `dragged()`, `SizeWatch` (a size reported once it is still for 0.3 s). Sizes come from measured items, never from an estimate of free screen space |
 | `headless.py` | `rev80 headless` / `rev80-headless`: the interval datalogger with no GUI |
@@ -311,8 +312,13 @@ DataCollector.receive_data()
   rebuild either; it marks the plots stale, and the end of edit mode
   builds them once. Edit mode hides each pane (`show=False`), so
   `on_screen()` skips it and nothing is drawn behind a card.
-  `GUI._set_recording_lock()` locks the editor with the Charts setup
-  button and ends edit mode.
+  A recording does not lock the editor (`GUI._set_recording_lock()`
+  locks the Charts setup button only). The record results do not depend
+  on the layout, and `_display_frame()` gives them to the monitor in edit
+  mode too. The session stores the layout at its start
+  (`session_from()`). An edit rebuilds the plots on the render thread:
+  6.6 ms median, 10 ms max for a page of up to 21 frames, against a
+  0.5 s frame period (no viewport, so without the GPU draw).
 - The layout in effect is `DataCollector.chart_layout()`: `chart_set`, else
   `default_chart_layout()` (`charts.default_layout()` of the vibration
   channels). A spectrum chart averages `n_averages_for(spec)` frames. The
@@ -451,8 +457,8 @@ in the vibration path gives a plausible wrong result, not an error. Thus:
 - The speed gate is evaluated in `DataCollector.speed_ok()` and applied only
   in `monitor.anomaly.valid_results()`. It fails closed when there is no
   reading or the reading is not `TachResult.is_usable` (quality
-  'inconsistent' or 'unsteady'). The RPM trend also records only a usable
-  reading (E14.6, E20).
+  'inconsistent' or 'unsteady'). The RPM trend records every reading, with
+  its quality (E14.6, E20).
 - The Tachometer tab owns the role. The Channels tab shows a claimed channel
   as read-only and locks its Enable checkbox, because `tach_channels`
   filters by `enabled_channels`.
@@ -610,7 +616,7 @@ logged and skipped, and the other entries are kept. The keys are those of
 | `samplerate` | `float`, achieved raw rate in Hz |
 | `unit` | Always `'mV'` |
 | `status`, `overflow`, `degraded` | Validity of the block |
-| `timestamp` (property), `rel_time` | ISO time; seconds from stream start |
+| `timestamp` (property), `rel_time` | ISO time; seconds from the first frame of the stream (0 for that frame) |
 | `overall_ampl_by_integration_order` | `(5,)` mV RMS for orders -2 to +2, set by processing |
 | `filtered_mv`, `decimated_mv`, `psd_mv`, `freq_hz` | Caches, each keyed to the config that made it |
 | `tach` | `TachResult` on a tachometer channel, else `None` |
@@ -1058,9 +1064,22 @@ knee below `highpass_fc`, from `_dsp.butter_knee_for_edge`:
     r  = A^2 / (1 - A^2)
     fc = f_edge * r ** (-1 / (2N))
 
-At order N = 4 and A = `PASSBAND_TOLERANCE` = 0.9, fc = 0.8342 x f_edge. A
-10 Hz edge gives an 8.34 Hz knee and -0.915 dB (x0.900) at 10 Hz (design
-value).
+At order N = 4 and A = `PASSBAND_TOLERANCE` = 0.95, fc = 0.7572 x f_edge. A
+10 Hz edge gives a 7.57 Hz knee and -0.446 dB (x0.950) at 10 Hz (design
+value). Until 2026-12-04 A was 0.9 (knee 0.8342 x f_edge, -0.915 dB): the
+high-pass alone used the whole 10 % at the edge.
+
+**Error budget at the lower edge** (tone on a 10 Hz edge, F_max 1000 Hz,
+1 Hz bins, PicoScope 4824A, AWG loopback, 2026-12-04):
+
+| Part | dB |
+|---|---|
+| High-pass design (A = 0.95) | -0.45 |
+| Band mask with one guard bin (E10) | 0.00 |
+| Sum, calculated | -0.45 |
+| Measured | -0.55 |
+| Measured before the guard bin | -1.34 |
+| ISO 2954 limit (-10 %) | -0.92 |
 
 **Why.** ISO 2954 requires a broadband vibration-severity instrument to be
 within +/-10 % of the true amplitude across its declared band, edges
@@ -1079,6 +1098,20 @@ reach the integrated result.
 | 100 | +0.00 |
 | 20 | -0.04 |
 | 10 | -1.05 (-3.0 with the knee on the edge) |
+
+PicoScope 4824A, AWG loopback, band 10 Hz to 1000 Hz, F_max 1000 Hz, 1 Hz
+bins, overall (high-pass and band mask), 2026-12-04:
+
+| frequency (Hz) | A = 0.9 | A = 0.95 |
+|---|---|---|
+| 8 | not measured | -60.50 |
+| 9 | -9.82 | -8.91 |
+| 10 | -1.80 | -1.34 |
+| 10.3 | -1.09 | -0.71 |
+| 11 | -0.54 | -0.30 |
+| 12.5 | -0.24 | -0.15 |
+| 16 | -0.05 | -0.05 |
+| 20 | -0.01 | -0.02 |
 | 5 | -18.40 |
 
 ### E9. Tapers for integration
@@ -1181,6 +1214,41 @@ Band rejection matters more for an instrument than the fifth decimal place.
 band 10 Hz to 1000 Hz at F_max 2000 Hz, 2026-08-29. 800 Hz +0.0 dB, 950 Hz
 -0.0 dB, 1000 Hz -3.1 dB, 1100 Hz -58.2 dB, 1300 Hz -58.6 dB, 1600 Hz
 -58.9 dB.
+
+**The mask is the band plus one guard bin outside each edge**
+(`BAND_GUARD_BINS = 1`): a bin is in when its centre is less than 1.5 bins
+outside an edge. Two defects made it so:
+
+- A plain `freq >= fmin` depends on the clock error. At the achieved display
+  rate (-320 ppm) the 10 Hz bin is at 9.9968 Hz and was dropped. The extra
+  half bin makes the mask independent of the clock error.
+- The Hann main lobe of a tone on an edge spans +/-1 bin. Without a guard
+  bin the part outside the edge was lost: -0.79 dB on a bin centre, about
+  -2 dB off it.
+
+The DC bin stays out when the band starts above 0 Hz.
+
+PicoScope 4824A, AWG loopback, band 10 Hz to 1000 Hz, F_max 1000 Hz, 1 Hz
+bins, overall in dB, 2026-12-04. The high-pass knee is 0.834 x the edge in
+the first two columns and 0.757 x the edge (E8.3) in the last two:
+
+| Tone | `freq >= fmin` | half-bin rule | half-bin rule | one guard bin |
+|---|---|---|---|---|
+| 7 Hz | | | | -62.07 |
+| 8 Hz | | | -60.50 | -10.22 |
+| 9 Hz | | -9.82 | -8.91 | -1.91 |
+| 10 Hz | -8.73 | -1.80 | -1.34 | -0.55 |
+| 10.3 Hz | | -1.09 | -0.71 | -0.46 |
+| 11 Hz | | -0.54 | -0.30 | -0.30 |
+| 990 Hz | | | | -0.05 |
+| 1000 Hz | -2.04 | -2.05 | -2.05 | -0.10 |
+| 1001 Hz | | | | -2.07 |
+| 1003 Hz | | | | -32.92 |
+
+The cost is the out-of-band rejection one bin outside each edge: 9 Hz and
+1001 Hz are passed at about -2 dB. Three bins out, a tone is below -30 dB at
+any position (the Hann sidelobe; on a bin centre about -44 dB). At the top
+edge the display-rate anti-alias filter adds about -0.1 dB.
 
 **Why the band mask exists.** Without it the overall covers `highpass_fc` to
 fs/2, not to F_max. Content that the user excluded with F_max then reaches
@@ -1798,8 +1866,20 @@ count.
 
 An 'inconsistent' or 'unsteady' reading keeps its `rpm`, but
 `TachResult.is_usable` is False. The speed gate
-(`DataCollector.current_rpm(usable_only=True)`) and the RPM trend use only a
-usable reading, so the gate fails closed on such a frame. The frame is still shown and stored.
+(`DataCollector.current_rpm(usable_only=True)`) uses only a usable reading,
+so the gate fails closed on such a frame. The frame is still shown and
+stored.
+
+The RPM trend records every reading at or above `slowest_rpm_for()`, with
+its quality. A startup, a coastdown or a load step is 'unsteady' by
+definition, and a trend of usable readings only was empty for exactly those
+events. A flagged point carries `TachResult.rpm_spread`: the 10th and 90th
+percentile of the speed of each whole revolution in the frame. Percentiles,
+not the extremes, so one wrong edge does not set the range; whole
+revolutions, so the line spacing of an encoder does not widen it. The trend
+chart draws one line through all points, and an open circle with a 10-90 %
+bar on a flagged point. Below `slowest_rpm_for()` a frame has enough edges
+only at some start phases, so such a reading is not trended.
 
 **`SPEED_DRIFT_MAX_PCT = 1.0`.** Above a 1.0 % speed change inside one
 block, the quality is 'unsteady'. Bearing analysis needs steady state. The
@@ -1818,6 +1898,31 @@ block:
 At 1.0 % the peak-height error is less than about 6 % and the smear is less
 than about 10 bins. A mains-fed motor at steady load drifts less than
 0.1 %. The limit operates on VFD ramps and load steps.
+
+**The drift is the speed change over the block.** `_interval_stats`
+compares the median interval of each half of the block. The two medians are
+half a block apart, so their ratio is half the change over the block.
+`_DRIFT_HALVES_TO_BLOCK = 2.0` scales it to the change over the block.
+PicoScope 4824A, AWG square wave on channel A, 300 Hz at 10 pulses/rev
+(1800 RPM), up-down frequency sweep, 1 s block, 12 frames for each ramp,
+2026-12-04. True change: a line fit to the edge times. Before the scale:
+
+| True change over the block | Half-block statistic | Statistic / true | 'unsteady' |
+|---|---|---|---|
+| 0.95 % | 0.48 % | 0.49 | 0/12 |
+| 1.38 % | 0.72 % | 0.51 | 0/12 |
+| 1.78 % | 0.89 % | 0.52 | 3/12 |
+| 2.26 % | 1.15 % | 0.51 | 9/12 |
+| 2.75 % | 1.33 % | 0.47 | 12/12 |
+
+Without the scale the 1.0 % limit operated at about 2 % true change. After
+the scale, same set-up: true 0.78 % reads 0.70 % (0/12 'unsteady'), 1.12 %
+reads 1.03 % (8/12), 1.38 % reads 1.44 % (11/12), 1.78 % reads 1.78 %
+(11/12; one frame at the sweep turn). A real
+machine at a fixed speed (709 RPM, 60 frames): 0.074 % at p99 before the
+scale, 0.15 % after. Not measured: 4 s blocks, where the smear in bins is
+larger. The peak-height table above is from simulation; its "1.0 s block"
+and "0.25 Hz bins" do not agree, and the table is not measured again.
 
 **Measured on:** the spread table: PicoScope 4424A, AWG loopback,
 41666.5 Hz, September 2026. The drift table: source not recorded; the comment

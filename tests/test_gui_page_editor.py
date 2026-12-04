@@ -190,12 +190,6 @@ def test_a_drag_outside_edit_mode_is_stored_too(view, monkeypatch):
     assert _page(view, 'p1').preset == charts.CUSTOM_PRESET
 
 
-def test_a_drag_during_a_recording_is_not_stored(view, monkeypatch):
-    view.editor.set_locked(True)
-    _drag_first_row(view, monkeypatch)
-    assert _page(view, 'p1').preset == '2 stacked'
-
-
 def test_a_dragged_row_edge_is_stored_without_a_rebuild(view, monkeypatch):
     view.editor.set_editing(True)
     dpg.set_value(ui.MAIN_CHART_TAB_BAR, ui.page_tab('p1'))
@@ -218,7 +212,7 @@ def test_no_drag_is_read_without_a_mouse_release(view, monkeypatch):
     view.editor.check_drags('p1')
 
 
-# -- save and lock ----------------------------------------------------------------
+# -- save ----------------------------------------------------------------
 
 def test_an_edit_with_live_data_saves_charts_yaml(view, tmp_path):
     view.host.live = True
@@ -231,32 +225,6 @@ def test_an_edit_with_a_file_on_screen_does_not_write_charts_yaml(view, tmp_path
     view.editor.split('p2', 0, splits.V)
     assert not (tmp_path / 'charts.yaml').exists()
     assert _page(view, 'p2').frames == ('c3', None)
-
-
-def test_a_recording_locks_every_edit(view):
-    view.editor.set_locked(True)
-    before = view.collector.chart_layout()
-    view.editor.add_page()
-    view.editor.split('p1', 0, splits.H)
-    view.editor.close('p1', 0)
-    view.editor.rename_page('p1', 'X')
-    view.editor.set_frame('p1', 0, gui_pages.EMPTY_LABEL)
-    assert view.collector.chart_layout() == before
-    assert not dpg.get_item_configuration(ui.NEW_PAGE_BUTTON)['show']
-    assert not dpg.get_item_configuration(ui.EDIT_LAYOUT_BUTTON)['show']
-    assert not dpg.get_item_configuration(ui.frame_control('p1', 0, 'split_h'))['enabled']
-    assert not dpg.get_item_configuration(ui.page_field('p1', 'name'))['enabled']
-
-
-def test_controls_built_during_a_recording_are_locked_and_unlock_after(view):
-    view.editor.set_locked(True)
-    view.collector.chart_set = _paged_layout().renamed_page('p1', 'Rebuilt')
-    view.rebuild()
-    assert not dpg.get_item_configuration(ui.frame_control('p1', 0, 'select'))['enabled']
-    view.editor.set_locked(False)
-    assert dpg.get_item_configuration(ui.frame_control('p1', 0, 'select'))['enabled']
-    assert dpg.get_item_configuration(ui.EDIT_LAYOUT_BUTTON)['show']
-    assert not dpg.get_item_configuration(ui.frame_control('p2', 0, 'close'))['enabled']
 
 
 # -- the callbacks as dearpygui calls them ------------------------------------------
@@ -282,7 +250,9 @@ def test_the_close_button_closes_its_frame(view):
 
 
 def test_every_editor_callback_takes_at_most_three_parameters(view):
-    for tag in view.editor._controls:
+    controls = [c for panel in view.editor._panels for c in _descendants(panel)]
+    assert controls
+    for tag in controls:
         cb = dpg.get_item_callback(tag)
         if cb is not None:
             assert len(inspect.signature(cb).parameters) <= 3, tag
@@ -338,15 +308,6 @@ def test_edit_mode_stays_over_the_rebuild_of_an_edit(view):
     view.editor.split('p2', 0, splits.H)
     assert _shown(ui.frame_control('p2', 1, 'select'))
     assert dpg.get_item_label(ui.EDIT_LAYOUT_BUTTON) == 'Done editing'
-
-
-def test_a_recording_ends_edit_mode(view):
-    view.editor.set_editing(True)
-    view.editor.set_locked(True)
-    assert not view.editor.editing
-    assert not _shown(ui.frame_control('p1', 0, 'select'))
-    view.editor.toggle_editing()
-    assert not view.editor.editing
 
 
 def test_ctrl_l_toggles_layout_editing():
@@ -415,14 +376,6 @@ def test_the_card_remove_button_deletes_the_pane_and_empties_its_frame(view):
     cs = view.collector.chart_layout()
     assert cs.chart('c2') is None and cs.page('p1').frames == ('c1', None)
     assert view.editor.editing and _shown(ui.frame_card('c1'))
-
-
-def test_a_card_edit_during_a_recording_is_refused(view):
-    view.editor.set_editing(True)
-    view.editor.locked = True          # the lock arrived; the card is still built
-    before = view.collector.chart_layout()
-    view.editor.cards.set_name('c2', 'X')
-    assert view.collector.chart_layout() == before
 
 
 def test_every_card_callback_takes_at_most_three_parameters(view):

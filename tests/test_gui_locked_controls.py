@@ -44,17 +44,11 @@ def test_create_gui_binds_the_disabled_theme():
     assert 'self._create_locked_tips()' in src
 
 
-class _Editor:
-    locked = None
-
-    def set_locked(self, locked):
-        self.locked = locked
-
-
 @pytest.mark.parametrize('locked', [True, False])
 def test_lock_toggles_every_control_and_its_tooltip(ctx, locked):
     app = GUI.__new__(GUI)
-    app._charts = SimpleNamespace(editor=_Editor())
+    # The page editor is not locked: the layout changes the display only.
+    app._charts = SimpleNamespace(editor=SimpleNamespace(editing=True))
     with dpg.window():
         for tag in GUI._RECORDING_LOCKED_CONTROLS:
             dpg.add_button(tag=tag)
@@ -63,8 +57,7 @@ def test_lock_toggles_every_control_and_its_tooltip(ctx, locked):
         assert dpg.get_item_configuration(ui.locked_tip(tag))['show'] is False
 
     app._set_recording_lock(locked)
-    # The page editor of the main window locks with Charts setup.
-    assert app._charts.editor.locked is locked
+    assert app._charts.editor == SimpleNamespace(editing=True)
     for tag in GUI._RECORDING_LOCKED_CONTROLS:
         assert dpg.get_item_configuration(tag)['enabled'] is (not locked), tag
         assert dpg.get_item_configuration(ui.locked_tip(tag))['show'] is locked, tag

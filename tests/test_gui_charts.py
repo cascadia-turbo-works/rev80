@@ -19,6 +19,7 @@ import rev80
 from rev80 import charts
 from rev80 import gui_charts
 from rev80 import simulation as sim
+from rev80 import splits
 from rev80.charts import ChartSet, ChartSpec
 from rev80.gui_charts import ChartsView, envelope_scale, page_id_of_tab
 from rev80.scope_sensor import ScopeSensor
@@ -428,6 +429,57 @@ def test_the_main_window_shows_the_charts_of_the_collector(monkeypatch, tmp_path
         dpg.destroy_context()
 
 
+class _RecordingMonitor:
+    is_recording = True
+
+    def __init__(self):
+        self.calls = 0
+
+    def on_results(self, results, history) -> None:
+        self.calls += 1
+
+
+def test_a_recording_keeps_its_frames_while_the_layout_is_edited(monkeypatch, tmp_path):
+    """The layout changes the display only: a recording does not lock the editor,
+    and each frame still goes to the monitor in edit mode and after an edit."""
+    from rev80 import config as cfg_mod
+    from rev80 import icons
+    from rev80.gui import GUI
+    monkeypatch.setattr(icons, '_font_tag', None)      # the font of an earlier context
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'cfg'))
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    monkeypatch.setattr(cfg_mod.sys, 'platform', 'linux')
+    dpg.create_context()
+    try:
+        app = GUI()
+        app._create_gui()
+        dc = _collector(2)
+        dc.sensor = rev80.VibeSensor.simulated()
+        app.collector = dc
+        app._on_data_source_changed()
+        monitor = _RecordingMonitor()
+        app._monitor = monitor
+        app._set_recording_lock(True)
+        editor = app._charts.editor
+
+        editor.toggle_editing()
+        assert editor.editing
+        assert dpg.get_item_configuration(ui.EDIT_LAYOUT_BUTTON)['show']
+        app._display_frame_inner()
+        page = dc.chart_layout().effective_pages()[0]
+        editor.split(page.page_id, 0, splits.H)
+        app._display_frame_inner()
+        editor.toggle_editing()
+        app._display_frame_inner()
+
+        assert not editor.editing
+        assert dc.chart_layout().page(page.page_id).frames == (
+            page.frames[0], None) + page.frames[1:]
+        assert monitor.calls == 3
+    finally:
+        dpg.destroy_context()
+
+
 # ---------------------------------------------------------------------------
 # Peaks-table widget pool
 # ---------------------------------------------------------------------------
@@ -627,8 +679,12 @@ def _trend_with_rpm(view, unit='in/s', mode='RMS'):
     _tach_on_1(view)
     dc = view.collector
     _set_record(dc, 0, unit, mode)
+    nan = float('nan')
     dc.tach_trend[1] = {'rel_times': [0.0, 0.5, 1.0, 1.5],
-                        'rpm': [1800.0, float('nan'), 1806.0, 1803.0]}
+                        'rpm': [1800.0, nan, 1806.0, 1803.0],
+                        'rpm_p10': [nan, nan, 1790.0, nan],
+                        'rpm_p90': [nan, nan, 1830.0, nan],
+                        'quality': ['ok', 'ok', 'unsteady', 'ok']}
     dc.chart_set = ChartSet((ChartSpec('c1', 'trend', 'T', channels=(0,), show_rpm=True, tach_channel=1),))
     view.rebuild()
     view.render(dc.snapshot(), force='p1')
@@ -641,6 +697,28 @@ def test_shaft_speed_on_y2_skips_a_missing_reading(view):
     assert list(ys) == pytest.approx([1800.0, 1806.0, 1803.0])
     assert dpg.get_item_parent(ui.chart_rpm('c1')) == dpg.get_alias_id(
         ui.chart_axis('c1', 'y2'))
+
+
+def test_a_flagged_shaft_speed_has_a_marker_and_a_10_90_bar(view):
+    """The line goes through every point; only the unsteady one is marked."""
+    xs, _ = _trend_with_rpm(view)
+    assert list(xs) == [0.0, 1.0, 1.5], 'the line is continuous through the flag'
+    mx, my = dpg.get_value(ui.chart_rpm_flag('c1', 'marker'))[:2]
+    assert list(mx) == [1.0] and list(my) == pytest.approx([1806.0])
+    bx, by, below, above = dpg.get_value(ui.chart_rpm_flag('c1', 'bar'))[:4]
+    assert list(bx) == [1.0]
+    assert list(below) == pytest.approx([16.0]) and list(above) == pytest.approx([24.0])
+    y2 = dpg.get_alias_id(ui.chart_axis('c1', 'y2'))
+    for part in ('marker', 'bar'):
+        assert dpg.get_item_parent(ui.chart_rpm_flag('c1', part)) == y2
+
+
+def test_the_flag_bar_is_in_the_rotation_unit(view):
+    view.collector.config.rotation_unit = 'Hz'
+    _trend_with_rpm(view)
+    _, by, below, above = dpg.get_value(ui.chart_rpm_flag('c1', 'bar'))[:4]
+    assert list(by) == pytest.approx([30.1])
+    assert list(below) == pytest.approx([16.0 / 60]) and list(above) == pytest.approx([24.0 / 60])
 
 
 def test_shaft_speed_has_no_unit_scaling(view):

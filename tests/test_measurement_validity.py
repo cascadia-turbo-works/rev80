@@ -1068,6 +1068,110 @@ def test_amplitude_modes_agree_through_amplitude_scale(unit):
         assert v.overall == pytest.approx(views['0-P'].overall * ratio, rel=1e-12)
 
 
+# ===========================================================================
+# The band mask does not depend on the clock error of the achieved rate
+# (CONTRIBUTING.md, "E10. Band RMS")
+# ===========================================================================
+
+#: A 4824A achieves 25591.8 Hz, -320 ppm (CONTRIBUTING.md, "E4. Sample-clock grid").
+ACHIEVED_RAW_HZ = 25591.8
+
+
+def _edge_tone_overall_db(raw_hz: float, tone_hz: float) -> float:
+    """Record-view overall of a 1 Vpp tone, dB against its true RMS, band 10-1000 Hz."""
+    dc = make_collector(eu='mV', target_unit='mV', maxfreq=1000, binsize=1.0,
+                        highpass_enabled=True, highpass_fc=10.0)
+    t = np.arange(dc.config.raw_blocksize) / raw_hz
+    sample = vc.VibeSample(
+        status='OKAY', _timestamp=datetime.now(), samplerate=raw_hz, unit='mV',
+        overflow=False, degraded=False,
+        data=500.0 * np.sin(2 * np.pi * tone_hz * t + DEFAULT_PHASE), rel_time=0.0)
+    overall = view_of(dc, 0, sample).overall
+    return 20.0 * np.log10(overall / (500.0 / np.sqrt(2.0)))
+
+
+def test_lower_band_edge_tone_reads_the_same_at_the_achieved_rate():
+    """A tone on the lower band edge reads the same at 25591.8 Hz as at 25600 Hz.
+
+    At the achieved rate the 10 Hz bin is at 9.9968 Hz. A plain freq >= 10
+    mask dropped it: -8.6 dB (4824A, AWG loopback: -8.73 dB). What is left
+    is the high-pass at the edge (-0.45 dB); the guard bin keeps the Hann
+    lobe below the edge.
+    """
+    nominal = _edge_tone_overall_db(25600.0, 10.0)
+    achieved = _edge_tone_overall_db(ACHIEVED_RAW_HZ, 10.0)
+    assert achieved == pytest.approx(nominal, abs=0.05)
+    assert achieved == pytest.approx(-0.45, abs=0.05)
+
+
+@pytest.mark.parametrize('fmin, fmax, n, fs', [
+    (10.0, 1000.0, 2560, 2560.0),
+    (2.0, 2000.0, 5120, 5120.0),
+    (10.0, 1000.0, 10240, 2560.0),     # 0.25 Hz bins
+])
+def test_band_mask_is_the_band_plus_one_guard_bin_at_each_edge(fmin, fmax, n, fs):
+    """At the nominal rate the mask is [fmin - df, fmax + df], and never the DC bin."""
+    from rev80 import _dsp
+    freq = np.fft.rfftfreq(n, d=1.0 / fs)
+    df = freq[1]
+    expected = (freq >= fmin - df) & (freq <= fmax + df) & (freq > 0)
+    np.testing.assert_array_equal(_dsp.band_mask(freq, fmin, fmax), expected)
+
+
+def test_band_mask_from_zero_keeps_the_dc_bin():
+    from rev80 import _dsp
+    freq = np.fft.rfftfreq(2560, d=1.0 / 2560.0)
+    assert _dsp.band_mask(freq, 0.0, 1000.0)[0]
+
+
+def _mask_loss_db(raw_hz: float, tone_hz: float) -> float:
+    """Overall of a tone through the record view, dB against its true RMS.
+
+    Band 10-1000 Hz comes from the high-pass edge, so the high-pass is on;
+    its response at the tone is divided out. What is left is the band mask
+    and the display-rate anti-alias filter.
+    """
+    import scipy.signal
+    dc = make_collector(eu='mV', target_unit='mV', maxfreq=1000, binsize=1.0,
+                        highpass_enabled=True, highpass_fc=10.0)
+    t = np.arange(dc.config.raw_blocksize) / raw_hz
+    sample = vc.VibeSample(
+        status='OKAY', _timestamp=datetime.now(), samplerate=raw_hz, unit='mV',
+        overflow=False, degraded=False,
+        data=500.0 * np.sin(2 * np.pi * tone_hz * t + DEFAULT_PHASE), rel_time=0.0)
+    overall = view_of(dc, 0, sample).overall
+    fs = dc.config.samplerate
+    _, h = scipy.signal.sosfreqz(dc._highpass_sos(fs), worN=[tone_hz], fs=fs)
+    return 20.0 * np.log10(overall / (500.0 / np.sqrt(2.0)) / abs(h[0]))
+
+
+@pytest.mark.parametrize('raw_hz', [25600.0, ACHIEVED_RAW_HZ])
+@pytest.mark.parametrize('tone_hz', [10.0, 10.3, 999.7, 1000.0])
+def test_a_tone_on_a_band_edge_loses_nothing_at_the_mask(raw_hz, tone_hz):
+    """The guard bin keeps the Hann lobe of an edge tone: mask loss within 0.05 dB.
+
+    Without the guard a 1000 Hz tone read -2.05 dB on a 4824A, and a 10 Hz
+    tone -0.79 dB of mask loss at the nominal rate, -7.7 dB at the achieved
+    rate before the half-bin rule. At the top edge the display-rate
+    anti-alias filter adds about -0.1 dB (-0.07 dB at 990 Hz), so the
+    tolerance there is 0.15 dB.
+    """
+    tol = 0.05 if tone_hz < 100.0 else 0.15
+    assert _mask_loss_db(raw_hz, tone_hz) == pytest.approx(0.0, abs=tol)
+
+
+@pytest.mark.parametrize('raw_hz', [25600.0, ACHIEVED_RAW_HZ])
+@pytest.mark.parametrize('tone_hz', [6.5, 7.0, 1003.0, 1003.5])
+def test_a_tone_well_outside_the_band_is_still_rejected(raw_hz, tone_hz):
+    """3 or more bins outside an edge, a tone is below -30 dB at the mask.
+
+    The bound is the Hann sidelobe (-31.5 dB worst), which leaks in at any
+    position off a bin centre, with or without the guard bin. On a bin
+    centre 3 bins out it is about -44 dB.
+    """
+    assert _mask_loss_db(raw_hz, tone_hz) < -30.0
+
+
 # ---------------------------------------------------------------------------
 # Anti-alias continuity across blocks
 # ---------------------------------------------------------------------------

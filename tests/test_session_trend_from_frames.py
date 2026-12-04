@@ -147,7 +147,7 @@ def test_a_frame_with_no_waveform_is_nan_not_zero(session_h5, tmp_path):
 
 def test_session_rpm_trend_from_the_stored_edges(session_h5):
     dc = _loaded(session_h5)
-    rel, rpm = dc.get_rpm_trend()[1]
+    rpm = dc.get_rpm_trend()[1].rpm
     assert len(rpm) == len(dc.data['frame_cache'])
     np.testing.assert_allclose(rpm, RUNNING_RATE_HZ * 60.0, rtol=2e-3)
 
@@ -161,7 +161,7 @@ def test_burst_trend_from_frames(session_h5):
     rel, values = dc.get_trend_for_display()[0]
     assert len(values) == len(dc.data['frame_cache']) >= 2
     assert all(np.isfinite(v) and v > 0 for v in values)
-    _, rpm = dc.get_rpm_trend()[1]
+    rpm = dc.get_rpm_trend()[1].rpm
     assert len(rpm) == len(values)
 
 
