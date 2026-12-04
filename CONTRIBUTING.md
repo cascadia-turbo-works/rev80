@@ -2664,7 +2664,19 @@ the last 5 frames of its run, 2026-12-04:
 | 500 mV/g sensor, running machine, velocity | +2.2 to +4.3 % (4 of 5 runs) | within 1 % |
 | AWG 0 V with a 0.5 V offset step, velocity | +21 % median on a 0.011 mm/s noise floor | scatter up to +-39 % (one transform) |
 
-One frame is enough on this set-up. A headless run with the same sensors
+The same sensor later (machine at 1.4 mm/s), one start for each event,
+velocity against the connected level:
+
+| Event | Event frame | Next frame | Second frame | Then |
+|---|---|---|---|---|
+| Stream start at +-1 V, +-5 V, +-20 V (3 starts each) | +10 to +13 % | within 1 % | within 1 % | within 1 % |
+| Coupler power-up after 6 s off | +3837 % | +0.0 % | +2.6 % | within 0.6 % |
+| Sensor cable reconnected after 12 s | +1810 % | +1.8 % | 0.0 % | within 0.3 % |
+
+A stream start needs 1 frame; a power-up or a reconnect needs 2. With the
+cable open or the coupler off, acceleration read within 4 % of the
+connected level (the open-input noise of the coupler is about the machine
+level) and velocity +37 to +75 %. A headless run with the same sensors
 showed frame 0 15 to 35 % high with a 10 Hz line; that difference is open
 (R47).
 
