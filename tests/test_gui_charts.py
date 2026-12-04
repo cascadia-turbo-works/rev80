@@ -19,6 +19,7 @@ import rev80
 from rev80 import charts
 from rev80 import gui_charts
 from rev80 import simulation as sim
+from rev80 import splits
 from rev80.charts import ChartSet, ChartSpec
 from rev80.gui_charts import ChartsView, envelope_scale, page_id_of_tab
 from rev80.scope_sensor import ScopeSensor
@@ -424,6 +425,57 @@ def test_the_main_window_shows_the_charts_of_the_collector(monkeypatch, tmp_path
         times, values = dc.get_trend_for_display(None, None, [0])[0]
         assert list(dpg.get_value(ui.chart_series('c3', 0))[1]) == pytest.approx(values)
         assert values[-1] == pytest.approx(1.0, rel=1e-3)   # 100 mV at 100 mV/g
+    finally:
+        dpg.destroy_context()
+
+
+class _RecordingMonitor:
+    is_recording = True
+
+    def __init__(self):
+        self.calls = 0
+
+    def on_results(self, results, history) -> None:
+        self.calls += 1
+
+
+def test_a_recording_keeps_its_frames_while_the_layout_is_edited(monkeypatch, tmp_path):
+    """The layout changes the display only: a recording does not lock the editor,
+    and each frame still goes to the monitor in edit mode and after an edit."""
+    from rev80 import config as cfg_mod
+    from rev80 import icons
+    from rev80.gui import GUI
+    monkeypatch.setattr(icons, '_font_tag', None)      # the font of an earlier context
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'cfg'))
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    monkeypatch.setattr(cfg_mod.sys, 'platform', 'linux')
+    dpg.create_context()
+    try:
+        app = GUI()
+        app._create_gui()
+        dc = _collector(2)
+        dc.sensor = rev80.VibeSensor.simulated()
+        app.collector = dc
+        app._on_data_source_changed()
+        monitor = _RecordingMonitor()
+        app._monitor = monitor
+        app._set_recording_lock(True)
+        editor = app._charts.editor
+
+        editor.toggle_editing()
+        assert editor.editing
+        assert dpg.get_item_configuration(ui.EDIT_LAYOUT_BUTTON)['show']
+        app._display_frame_inner()
+        page = dc.chart_layout().effective_pages()[0]
+        editor.split(page.page_id, 0, splits.H)
+        app._display_frame_inner()
+        editor.toggle_editing()
+        app._display_frame_inner()
+
+        assert not editor.editing
+        assert dc.chart_layout().page(page.page_id).frames == (
+            page.frames[0], None) + page.frames[1:]
+        assert monitor.calls == 3
     finally:
         dpg.destroy_context()
 

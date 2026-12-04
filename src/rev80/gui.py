@@ -931,8 +931,6 @@ class GUI:
             tip = ui.locked_tip(tag)
             if dpg.does_item_exist(tip):
                 dpg.configure_item(tip, show=locked)
-        # The page editor of the main window: the same lock as Charts setup.
-        self._charts.editor.set_locked(locked)
 
     def _poll_new_frames(self):
         """Check for new data from the collector and display the current frame.
