@@ -1,12 +1,12 @@
-# Plan: continuous recording (release 2.0)
+# Plan: continuous recording (release 1.0.0)
 
 Branch `feat/continuous-buffer`, from `feat/plot-setup` at `60ad807`.
 Worktree `.claude/worktrees/continuous-buffer`. Progress:
 `2026-12-03-continuous-buffer-progress.md`. Owner decisions of 2026-12-03:
 
-- No change on `develop` or `feat/plot-setup`. The defect below does not
-  change a released data product by much (overall +0.002 %).
-- The continuous recording goes into release 2.0.
+- The continuous recording goes into release 1.0.0 (owner, 2026-12-04;
+  "release 2.0" of 2026-12-03 was a mistake). It merges into
+  `feat/plot-setup` when this plan is complete.
 - The slow-roll runout tool (owner request 2026-12-03) is the first reader of
   the recording.
 
@@ -210,7 +210,7 @@ it. Order:
 - Measurement and session files store continuous segments with their flag
   intervals and edge indices: new versions, read at exactly that version,
   with a converter from version 6 / 7. Per roadmap rule 4, all file changes
-  of 2.0 go into one version change.
+  of the release go into one version change.
 - Burst pre-trigger becomes a time range of the recording.
 
 ### Phase F — Capture replaces Single

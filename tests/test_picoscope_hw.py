@@ -489,3 +489,136 @@ class TestPicoScopeTachometer:
         assert frames >= 3, f'only {frames} frames in 8 s at 4 channels'
         assert overflow == 0, f'{overflow} overflowed frames on channel A (the AWG)'
         assert degraded == 0, f'{degraded} rate-degraded channel-frames'
+
+
+# ---------------------------------------------------------------------------
+# The continuous stream: anti-alias continuity, the recording, runout
+# ---------------------------------------------------------------------------
+
+CONT_SINE_HZ = 30.3
+CONT_PKTOPK_UV = 1_000_000          # 1 Vpp
+CONT_OFFSET_UV = 500_000            # +0.5 V: a DC level at every block edge
+CONT_RANGE = 7                      # +-2 V, DC coupling
+CONT_FRAMES, CONT_SKIP = 6, 1
+EDGE_SAMPLES = 40                   # the per-block filter spoilt about 29
+# Residual of a sine + DC fit, sample 0 of a block. 4824A, 2026-12-04: the
+# per-block filter gave 185 mV median, the stream decimator 0.65 mV (noise).
+# CONTRIBUTING.md, "E24. Anti-alias continuity across blocks".
+EDGE_RESIDUAL_MAX_MV = 10.0
+# Decimator start: the first 32 output samples (1.25 ms) fill its history.
+DECIMATOR_START_SAMPLES = 64
+
+
+def _sine_dc_residual(x: np.ndarray, fs: float) -> np.ndarray:
+    """Residual of a least-squares sine + DC fit; the frequency is fitted too."""
+    from scipy.optimize import curve_fit
+    t = np.arange(x.size) / fs
+    n = 1 << (int(np.ceil(np.log2(x.size))) + 2)
+    spec = np.abs(np.fft.rfft((x - x.mean()) * np.hanning(x.size), n=n))
+    f0 = np.fft.rfftfreq(n, 1.0 / fs)[int(np.argmax(spec))]
+
+    def model(tt, f, a, b, c):
+        return a * np.sin(2 * np.pi * f * tt) + b * np.cos(2 * np.pi * f * tt) + c
+    m = np.column_stack([np.sin(2 * np.pi * f0 * t), np.cos(2 * np.pi * f0 * t),
+                         np.ones_like(t)])
+    p0 = [f0, *np.linalg.lstsq(m, x, rcond=None)[0]]
+    p, _ = curve_fit(model, t, x, p0=p0)
+    return x - model(t, *p)
+
+
+def _continuous_config(channels: dict) -> vc.AcquisitionSettings:
+    """channels: {ch: range index}, all DC-coupled, no high-pass."""
+    cfg = vc.AcquisitionSettings()
+    cfg.maxfreq = 1000.0
+    cfg.binsize = 1.0
+    cfg.highpass_enabled = False
+    cfg.enabled_channels = list(channels)
+    cfg.channel_voltage_ranges = dict(channels)
+    cfg.coupling = 'DC'
+    cfg.channel_couplings = {ch: 'DC' for ch in channels}
+    return cfg
+
+
+def _stream(dc: vc.DataCollector, n_frames: int, on_frame=None) -> list:
+    """Stream n_frames; call on_frame() after each. The frames, oldest first."""
+    frames = []
+    dc.start_stream()
+    try:
+        while len(frames) < n_frames:
+            assert dc.new_frame_event.wait(timeout=5.0), f'{len(frames)} frames'
+            dc.new_frame_event.clear()
+            frames.append(dc.data['frame_cache'][-1])
+            if on_frame is not None:
+                on_frame()
+    finally:
+        dc.stop_stream()
+    return frames
+
+
+@hardware_skip
+class TestContinuousStream:
+    """AWG 30.3 Hz sine with a 0.5 V offset on A, DC coupling: one capture."""
+
+    @classmethod
+    def setup_class(cls):
+        dc = vc.DataCollector(config=_continuous_config({0: CONT_RANGE}))
+        dc.connect_sensor(_get_hardware_sensor(), siggen_config={
+            'freq_hz': CONT_SINE_HZ, 'pktopk_uv': CONT_PKTOPK_UV,
+            'offset_uv': CONT_OFFSET_UV, 'wave_type': 'PS4000A_SINE'})
+        try:
+            cls.frames = _stream(dc, CONT_FRAMES)
+            rec = dc.recording
+            cls.rate = rec.samplerate
+            cls.recorded = rec.read(0, rec.tail, rec.head)
+            cls.flags = rec.flags(rec.tail, rec.head)
+        finally:
+            dc.disconnect_sensor()
+
+    def test_block_edges_have_no_anti_alias_residual(self):
+        """Sample 0 of each frame fits the sine as well as the interior does."""
+        for frame in self.frames[CONT_SKIP:]:
+            s = frame[0]
+            r = _sine_dc_residual(np.asarray(s.data, dtype=np.float64), s.samplerate)
+            interior = np.sqrt(np.mean(r[EDGE_SAMPLES:-EDGE_SAMPLES] ** 2))
+            edge = np.sqrt(np.mean(np.r_[r[:EDGE_SAMPLES], r[-EDGE_SAMPLES:]] ** 2))
+            assert abs(r[0]) < EDGE_RESIDUAL_MAX_MV, f'sample 0 residual {r[0]:.1f} mV'
+            assert edge < 2.0 * interior, f'edge {edge:.2f} mV, interior {interior:.2f} mV'
+
+    def test_the_recording_is_one_continuous_sine(self):
+        """One fit over the whole recording: no break at a block join."""
+        assert not self.flags.discontinuous
+        assert self.recorded.size >= (CONT_FRAMES - 1) * self.frames[-1][0].data.size
+        r = _sine_dc_residual(self.recorded.astype(np.float64), self.rate)
+        r = r[DECIMATOR_START_SAMPLES:]
+        assert np.max(np.abs(r)) < EDGE_RESIDUAL_MAX_MV, (
+            f'max residual {np.max(np.abs(r)):.1f} mV at '
+            f'{(np.argmax(np.abs(r)) + DECIMATOR_START_SAMPLES) / self.rate:.3f} s')
+
+
+@hardware_skip
+def test_runout_range_equals_the_awg_peak_to_peak():
+    """AWG 1 Hz, 1000 mV pk-pk + 0.5 V, DC: the runout range is 1000 mV.
+
+    4824A, 2026-12-04: 1002.35 mV (+0.24 %). The bound is the scope DC
+    accuracy (+-1 % of full scale on +-2 V gives 20 mV) plus the AWG.
+    """
+    from rev80.runout import RunoutTrend
+    dc = vc.DataCollector(config=_continuous_config({0: CONT_RANGE}))
+    trend = RunoutTrend(0, interval_s=0.01)
+    dc.connect_sensor(_get_hardware_sensor(), siggen_config={
+        'freq_hz': 1.0, 'pktopk_uv': CONT_PKTOPK_UV, 'offset_uv': CONT_OFFSET_UV,
+        'wave_type': 'PS4000A_SINE'})
+    started = []
+
+    def on_frame():
+        if not started:
+            trend.begin(dc.recording)
+            started.append(True)
+        trend.update(dc.recording)
+    try:
+        _stream(dc, 5, on_frame)
+    finally:
+        dc.disconnect_sensor()
+    st = trend.stats()
+    assert np.count_nonzero(np.isfinite(trend.values_mv)) >= 300
+    assert st.range_mv == pytest.approx(CONT_PKTOPK_UV / 1000.0, rel=0.03)

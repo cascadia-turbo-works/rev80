@@ -654,7 +654,7 @@ each stream, and again after clipping stops and starts again.
 `DataCollector.recording` (`recording.py`) holds the last
 `RECORDING_WINDOW_S` = 120 s of the stream: every channel of every block,
 in mV, after the anti-alias filter and before the high-pass. It is the
-base of the continuous analyses of release 2.0 (tracked as R81). The
+base of the continuous analyses (tracked as R81). The
 slow-roll runout tool (`runout.py`) is its only reader; the frame cache and
 the views are unchanged.
 
@@ -2630,8 +2630,21 @@ many stored frames, divided by the RMS of the block interior:
 and 8 (`tests/test_measurement_validity.py`, "Anti-alias continuity across
 blocks"). Each of those tests fails with the per-block filter. Cost, one
 block of 3200 output samples, 8 channels, i7-1260P: 2.22 ms before,
-2.21 ms after. Not measured on a Pi. No hardware check yet: the AWG
-loopback with a DC offset is open.
+2.21 ms after. Not measured on a Pi.
+
+**Hardware.** PicoScope 4824A, AWG loopback on A, 30.3 Hz 1 Vpp sine with a
++0.5 V offset, DC coupling, +-2 V, 1 s frames, residual of a sine + DC fit,
+2026-12-04:
+
+| | Per-block filter | `StreamDecimator` |
+|---|---|---|
+| Sample 0 of a frame, median (max) | 184.9 mV (350.9) | 0.65 mV (1.79) |
+| RMS of the 40 edge samples / interior RMS | 39.6 | 0.93 |
+| Largest residual of one fit over a 30 s recording | not measured | 0.38 mV RMS after the first 32 samples |
+
+`tests/test_picoscope_hw.py` (`TestContinuousStream`) repeats this with a
+10 mV limit. With the per-block filter it fails: a 295 mV break at a block
+join in the recording.
 
 ---
 
