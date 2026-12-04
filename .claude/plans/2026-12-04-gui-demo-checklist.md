@@ -47,13 +47,12 @@ G, 500 mV/g sensors on B to D.
 - [ ] Unplug and replug: the trend shows a jump for the gap, not a
       restart at 0 s.
 
-## F. Not on `feat/plot-setup` (branch `merge/plot-setup-with-continuous-buffer`)
-
-For 1.0.0, merged after its plan is complete (owner, 2026-12-04).
+## F. Continuous buffer, phases A to C and F (merged 2026-12-04)
 
 - [ ] **Capture** button (was **Single**): it shows `Capturing k/n`,
-      stops with the cache full, a second click stops early, refused
-      during a monitor recording.
+      discards the first 2 frames, stops with the cache full (about
+      2 s more than the cache depth at 1 s frames), a second click stops
+      early, refused during a monitor recording.
 - [ ] **Runout** tab: Start sets DC coupling, the trend and the range
       show, 1x marks from G show; Stop and the dialog close give back the
       coupling.
