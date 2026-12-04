@@ -36,6 +36,7 @@ import rev80
 from rev80 import _profile
 from rev80 import charts as rev80_charts
 from rev80 import envelope as rev80_env
+from rev80 import gui_page_editor
 from rev80 import gui_pages
 from rev80 import gui_waterfall
 from rev80.util import UNIT_TO_SI, UI_Elements as ui, amplitude_scale
@@ -129,8 +130,8 @@ class ChartsView:
         self._burst_times: list[float] = []
         # _build_key() of the widgets on screen; None before the first build.
         self._built_key: tuple | None = None
-        # page id -> [(row item, ratio)], for gui_pages.fit_rows().
-        self._rows: dict[str, list] = {}
+        # page id -> its splits on screen, for gui_pages.fit() and the drags.
+        self._grids: dict[str, gui_pages.Grid] = {}
         # summary id -> its card column count now.
         self._summary_cols: dict[str, int] = {}
         self._watch = gui_pages.SizeWatch()
@@ -143,6 +144,7 @@ class ChartsView:
         self._excluded: dict[str, dict] = {}
         self._plot_axes: dict[str, list] = {}
         self._waterfall = gui_waterfall.WaterfallView(self)
+        self.editor = gui_page_editor.PageEditor(self)
 
     @property
     def collector(self):
@@ -172,26 +174,28 @@ class ChartsView:
                 records, self.host._band_suffix(), cfg.rotation_unit,
                 cfg.cache_frames)   # the row pool of a waterfall
 
-    def rebuild(self) -> None:
+    def rebuild(self, select: str | None = None) -> None:
         """Build the page tabs again from the layout in effect.
 
         When nothing that the widgets show has changed, keep them: a new plot
         starts at axes 0 to 1, and the user's zoom is lost. Otherwise build
         them again and autoscale on the next frame. Both request a redraw.
-        The selected page stays selected if it is still in the layout.
+        Page `select` is selected, else the selected page if it is still in
+        the layout.
         """
         key = self._build_key()
         if key == self._built_key:
             self.host._redraw()
             return
-        selected = self.selected_page_id()
+        selected = select or self.selected_page_id()
         self.layout = self.collector.chart_layout()
         self._pages = self.layout.effective_pages()
         self._peak_rows.clear()
         self._peak_state.clear()
         self._env_auto_band.clear()
         self._time_x0_ms.clear()
-        self._rows.clear()
+        self._grids.clear()
+        self.editor.forget()
         self._summary_cols.clear()
         self._groups.clear()
         self._excluded.clear()
@@ -203,6 +207,7 @@ class ChartsView:
             dpg.delete_item(ui.MAIN_CHART_TAB_BAR, children_only=True)
             for page in self._pages:
                 self._build_page(page, roles, eus)
+            self.editor.build_add_tab()
             ids = [p.page_id for p in self._pages]
             keep = selected if selected in ids else (ids[0] if ids else None)
             if keep is not None:
@@ -217,18 +222,31 @@ class ChartsView:
 
     def _build_page(self, page, roles, eus) -> None:
         pid = page.page_id
+        labels = rev80_charts.pane_labels(self.layout)
         with dpg.tab(label=page.name, tag=ui.page_tab(pid), parent=ui.MAIN_CHART_TAB_BAR):
+            self.editor.build_settings(page, len(self._pages))
             host = dpg.add_child_window(tag=ui.page_host(pid), border=False, height=-1,
                                         no_scrollbar=True)
 
         def build_frame(i: int, cell) -> None:
             cid = page.frames[i]
             spec = self.layout.chart(cid) if cid is not None else None
+            dpg.push_container_stack(cell)
+            try:
+                self.editor.build_frame_header(page, i, labels)
+            finally:
+                dpg.pop_container_stack()
             if spec is None:
                 dpg.add_text(gui_pages.EMPTY_FRAME_TEXT, parent=cell, color=_c('MUTED'), wrap=0)
                 return
+            editing = self.editor.editing
+            # Edit mode shows the pane's chart card in its place (gui_frame_cards).
+            self.editor.cards.containers[cid] = dpg.add_child_window(
+                tag=ui.frame_card(cid), parent=cell, width=-1, height=-1, border=False,
+                show=editing)
             with dpg.child_window(tag=ui.pane(cid), parent=cell, width=-1, height=-1,
-                                  border=False, no_scrollbar=spec.chart_type != 'summary'):
+                                  border=False, no_scrollbar=spec.chart_type != 'summary',
+                                  show=not editing):
                 if spec.chart_type == 'summary':
                     self._build_summary(spec, roles, eus)
                 else:
@@ -236,9 +254,19 @@ class ChartsView:
 
         dpg.push_container_stack(host)
         try:
-            self._rows[pid] = gui_pages.build_grid(host, page.preset, self._host_h, build_frame)
+            self._grids[pid] = gui_pages.build_grid(host, page.split, self._host_h, build_frame)
         finally:
             dpg.pop_container_stack()
+
+    def adopt_layout(self) -> None:
+        """Take the layout in effect as built, with no rebuild.
+
+        For an edit that the widgets already show (a page name, a drag of a
+        frame edge): a rebuild would reset the zoom of every plot.
+        """
+        self.layout = self.collector.chart_layout()
+        self._pages = self.layout.effective_pages()
+        self._built_key = self._build_key()
 
     def placed_ids(self) -> set:
         """The ids of the panes on a page: the panes that have widgets."""
@@ -554,7 +582,10 @@ class ChartsView:
         size = self._watch.poll(('host', pid), dpg.get_item_rect_size(ui.page_host(pid)))
         if size is not None:
             self._host_h = size[1]
-            gui_pages.fit_rows(self._rows.get(pid, []), size[1])
+        grid = self._grids.get(pid)
+        if grid is not None:
+            gui_pages.fit(grid, self._watch, pid)
+            self.editor.check_drags(pid)
         for cid in page.frames:
             if cid is None or cid not in self._summary_cols:
                 continue

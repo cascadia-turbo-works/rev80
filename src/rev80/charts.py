@@ -12,8 +12,9 @@ The layout is stored in `charts.yaml` (live data) and in each data file
 (`/metadata` attribute `chart_layout_json`). Both hold `ChartSet.to_dict()`.
 
 A layout has panes (`ChartSpec`: a chart or a summary) and pages
-(`PageSpec`: one main-window tab, a preset split into frames, one pane or
-none in each frame). A pane is in at most one frame; a pane in no frame is
+(`PageSpec`: one main-window tab, split into frames by a split tree
+(`rev80.splits`), one pane or none in each frame). A page whose tree is a
+preset's has that preset's name; any other tree is `CUSTOM_PRESET`. A pane is in at most one frame; a pane in no frame is
 "not on a page" and is not shown.
 """
 
@@ -27,6 +28,7 @@ from typing import Callable, Iterable, Mapping
 
 import yaml
 
+from rev80 import splits
 from rev80.util import integration_steps
 
 log = logging.getLogger(__name__)
@@ -87,9 +89,23 @@ RENAMED_CHART_TYPES = {'xy': 'orbit'}
 RENAMED_PRESETS = {'1': 'single plot', '3 side by side': '2 side by side'}
 
 
+#: The preset name of a page whose split tree is no preset's.
+CUSTOM_PRESET = 'custom'
+#: `PageSpec.split` default: take the tree of the preset.
+FROM_PRESET = 'from preset'
+#: preset name -> its split tree.
+PRESET_TREES = {name: splits.from_rows(rows) for name, rows in PRESETS.items()}
+
+
 def preset_frames(preset: str) -> int:
     """The number of frames of `preset`. KeyError for an unknown preset."""
     return sum(len(cols) for _, cols in PRESETS[preset])
+
+
+def preset_of(tree) -> str:
+    """The name of the preset whose tree matches `tree`, else `CUSTOM_PRESET`."""
+    return next((name for name, t in PRESET_TREES.items() if splits.matches(tree, t)),
+                CUSTOM_PRESET)
 
 
 @dataclass(frozen=True)
@@ -159,28 +175,45 @@ class ChartSpec:
 
 @dataclass(frozen=True)
 class PageSpec:
-    """One main-window tab: a preset split into frames, one pane id or None in each.
+    """One main-window tab: a split tree of frames, one pane id or None in each.
 
     `page_id` is stable: widget tags come from it, never from the name.
+    With `split` left at `FROM_PRESET`, the tree is the preset's. With a
+    tree (`None` is one frame), `preset` becomes the name of the preset
+    that it matches, else `CUSTOM_PRESET`.
+    `frames` is cut or padded to the frame count of the tree.
     """
     page_id: str
     name: str
     preset: str = DEFAULT_PRESET
     frames: tuple = ()
+    split: object = FROM_PRESET
 
     def __post_init__(self):
-        if self.preset not in PRESETS:
-            raise ValueError(f'unknown preset {self.preset!r}')
-        n = preset_frames(self.preset)
+        if isinstance(self.split, str) and self.split == FROM_PRESET:
+            if self.preset not in PRESETS:
+                raise ValueError(f'unknown preset {self.preset!r}')
+            tree = PRESET_TREES[self.preset]
+        elif self.split is None or isinstance(self.split, splits.Split):
+            tree = splits.normalized(self.split)
+        else:
+            raise ValueError(f'a page split must be a split tree: {self.split!r}')
+        n = splits.n_frames(tree)
         frames = tuple(self.frames)[:n]
+        object.__setattr__(self, 'split', tree)
+        object.__setattr__(self, 'preset', preset_of(tree))
         object.__setattr__(self, 'frames', frames + (None,) * (n - len(frames)))
 
     def evolve(self, **changes) -> 'PageSpec':
         return dataclasses.replace(self, **changes)
 
     def to_dict(self) -> dict:
-        return {'page_id': self.page_id, 'name': self.name, 'preset': self.preset,
-                'frames': list(self.frames)}
+        """A preset page stores the preset name; a custom page also its tree."""
+        d = {'page_id': self.page_id, 'name': self.name, 'preset': self.preset,
+             'frames': list(self.frames)}
+        if self.preset == CUSTOM_PRESET:
+            d['split'] = splits.to_list(self.split)
+        return d
 
 
 def _new_id(prefix: str, used_ids: Iterable[str]) -> str:
@@ -305,6 +338,28 @@ class ChartSet:
         page = self._page_or_raise(page_id)
         return self._with_page(PageSpec(page.page_id, page.name, preset, page.frames))
 
+    def split_frame(self, page_id: str, frame: int, direction: str) -> 'ChartSet':
+        """`frame` split in two (`splits.H`: side by side, `splits.V`: stacked).
+
+        The pane stays in the first half; the new frame, after it, is empty.
+        """
+        page = self._page_or_raise(page_id)
+        tree = splits.split_frame(page.split, frame, direction)
+        frames = page.frames[:frame + 1] + (None,) + page.frames[frame + 1:]
+        return self._with_page(page.evolve(split=tree, frames=frames))
+
+    def close_frame(self, page_id: str, frame: int) -> 'ChartSet':
+        """`frame` removed; its pane goes to no page. ValueError for the last frame."""
+        page = self._page_or_raise(page_id)
+        tree = splits.close_frame(page.split, frame)
+        frames = page.frames[:frame] + page.frames[frame + 1:]
+        return self._with_page(page.evolve(split=tree, frames=frames))
+
+    def with_split_ratios(self, page_id: str, path: tuple, ratios) -> 'ChartSet':
+        """The split at `path` of the page's tree at new `ratios` (a mouse drag)."""
+        page = self._page_or_raise(page_id)
+        return self._with_page(page.evolve(split=splits.with_ratios(page.split, path, ratios)))
+
     def with_new_page(self, name: str, preset: str = DEFAULT_PRESET) -> 'ChartSet':
         """A new, empty page at the end."""
         pid = _new_id('p', (p.page_id for p in self.pages))
@@ -389,16 +444,24 @@ def _pages_from_list(raw_pages: list, chart_ids: set[str]) -> tuple:
         if not isinstance(pid, str) or not pid or pid in page_ids:
             log.warning('Chart layout: page %d skipped: no page_id, or one in use', i)
             continue
-        if preset not in PRESETS:
-            log.warning('Chart layout: page %r skipped: unknown preset %r; '
-                        'its panes are not on a page', pid, preset)
+        tree = None
+        if entry.get('split') is not None:
+            try:
+                tree = splits.from_list(entry['split'])
+            except ValueError as exc:
+                log.warning('Chart layout: page %r: bad split %s', pid, exc)
+        if tree is None and preset not in PRESETS:
+            log.warning('Chart layout: page %r skipped: unknown preset %r and no '
+                        'valid split; its panes are not on a page', pid, preset)
             continue
+        if tree is None:
+            tree = PRESET_TREES[preset]
         if not isinstance(frames, list):
             frames = []
-        n = preset_frames(preset)
+        n = splits.n_frames(tree)
         if len(frames) > n:
-            log.warning('Chart layout: page %r has %d frames, preset %r has %d; '
-                        'the panes of the others are not on a page', pid, len(frames), preset, n)
+            log.warning('Chart layout: page %r has %d frames, its split has %d; '
+                        'the panes of the others are not on a page', pid, len(frames), n)
         clean = []
         for cid in frames[:n]:
             if cid is not None and (cid not in chart_ids or cid in placed):
@@ -409,7 +472,8 @@ def _pages_from_list(raw_pages: list, chart_ids: set[str]) -> tuple:
                 placed.add(cid)
             clean.append(cid)
         page_ids.add(pid)
-        pages.append(PageSpec(pid, str(entry.get('name') or pid), preset, tuple(clean)))
+        pages.append(PageSpec(pid, str(entry.get('name') or pid), frames=tuple(clean),
+                              split=tree))
     return tuple(pages)
 
 
@@ -627,6 +691,8 @@ def record_view(sensor_eu: str | None, target_unit: str, amplitude_mode: str) ->
 
 DEFAULT_PAGE_PRESET = '3 stacked 1:2:1'
 DEFAULT_PAGE_NAME = 'View 1'
+#: The name of a new page, before its number: 'View 2', 'View 3', ...
+NEW_PAGE_NAME = 'View'
 
 
 def default_layout(vibration_channels: Iterable[int]) -> ChartSet:
@@ -741,6 +807,24 @@ def _free_name(chart_set: ChartSet, base: str) -> str:
     while f'{base} {n}' in names:
         n += 1
     return f'{base} {n}'
+
+
+def next_page_name(chart_set: ChartSet) -> str:
+    """'View <n>' for a new page: the smallest n >= 1 that no page has."""
+    names = {p.name for p in chart_set.pages}
+    n = 1
+    while f'{NEW_PAGE_NAME} {n}' in names:
+        n += 1
+    return f'{NEW_PAGE_NAME} {n}'
+
+
+def pane_labels(chart_set: ChartSet) -> dict[str, str]:
+    """{chart_id: selector label}: 'Name (Type)', with the id when a label repeats."""
+    base = {c.chart_id: f'{c.name} ({CHART_TYPE_LABELS[c.chart_type]})'
+            for c in chart_set.charts}
+    values = list(base.values())
+    return {cid: (f'{label} [{cid}]' if values.count(label) > 1 else label)
+            for cid, label in base.items()}
 
 
 def new_chart(chart_set: ChartSet, chart_type: str, roles: Mapping[int, str],

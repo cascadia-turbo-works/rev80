@@ -51,6 +51,8 @@ IC: dict[str, str] = {
     'arrow_down':          '\uea9a',  # cod-arrow_down
     'delete':              '\uea81',  # cod-trash (reuse)
     'close':               '\uea76',  # cod-close
+    'split_h':             '\ueb56',  # cod-split_horizontal: side by side
+    'split_v':             '\ueb57',  # cod-split_vertical: stacked
     # warnings (e.g. Monitor Mode storage estimate over 10 GB/year). Plain
     # Unicode U+26A0 WARNING SIGN is NOT in this font's cmap (verified via
     # fontTools) and renders as a missing glyph -- use the Codicon instead.

@@ -934,6 +934,8 @@ class GUI:
             tip = ui.locked_tip(tag)
             if dpg.does_item_exist(tip):
                 dpg.configure_item(tip, show=locked)
+        # The page editor of the main window: the same lock as Charts setup.
+        self._charts.editor.set_locked(locked)
 
     def _poll_new_frames(self):
         """Check for new data from the collector and display the current frame.
@@ -4435,6 +4437,7 @@ class GUI:
 
         Ctrl+A  autoscale plots
         Ctrl+K  start / stop acquisition
+        Ctrl+L  start / end layout editing (the main-window pages)
         Ctrl+S  save recording
         Ctrl+O  open / load recording
         Ctrl+Q  quit
@@ -4451,6 +4454,10 @@ class GUI:
                     callback=lambda s, a: self._on_browse_seek())
             dpg.bind_item_handler_registry(ui.ACQ_BROWSE_INPUT, ui.ACQ_BROWSE_HANDLERS)
 
+    @staticmethod
+    def _config_dialog_shown() -> bool:
+        return dpg.does_item_exist(ui.DLG_CONFIG) and dpg.is_item_shown(ui.DLG_CONFIG)
+
     def _on_key_press(self, sender, app_data) -> None:
         key = app_data
         ctrl = dpg.is_key_down(dpg.mvKey_LControl) or dpg.is_key_down(dpg.mvKey_RControl)
@@ -4466,6 +4473,8 @@ class GUI:
                 self._autoscale_plots()
             elif key == dpg.mvKey_K:
                 self._toggle_acquisition()
+            elif key == dpg.mvKey_L and not self._config_dialog_shown():
+                self._charts.editor.toggle_editing()
             elif key == dpg.mvKey_S:
                 self._on_save_click()
             elif key == dpg.mvKey_O:

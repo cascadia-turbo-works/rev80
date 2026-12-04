@@ -97,8 +97,13 @@ chain, stage by stage". The facts that an agent gets wrong most often:
   touches a widget. `collector.py`, `sample.py`, `picoscope.py` and `monitor/`
   do not import dearpygui.
 - **Charts.** `gui_charts.ChartsView` builds one tab for each page of
-  `DataCollector.chart_layout()`; a page is a preset split into frames
-  (`gui_pages`), one pane in each: a chart or a summary. **The channel
+  `DataCollector.chart_layout()`; a page is a split tree of frames
+  (`splits`, `gui_pages`): a preset, or `custom` after a split, a close
+  or a drag of a frame edge. One pane in each frame: a chart or a
+  summary. The main window edits the pages in edit mode
+  (`gui_page_editor`, Ctrl+L), with the Charts-tab card in each frame
+  (`gui_frame_cards`): each edit saves `charts.yaml` only with a device
+  connected, and a recording ends edit mode. **The channel
   sets the unit and mode** (Channels tab, the record view); a chart has
   none. Every series and summary card is its channel's record view; an
   envelope series is the sensor quantity in the channel's mode. A chart
@@ -116,7 +121,9 @@ chain, stage by stage". The facts that an agent gets wrong most often:
   that draw in a quarter of the frame period. CONTRIBUTING.md, "E23.
   Waterfall draw budget".
   The Charts tab (`gui_charts_tab.ChartsTab`) edits a working copy; Close
-  saves `charts.yaml` only with a device connected. **A file's layout must never
+  saves `charts.yaml` only with a device connected. A page tab alias is
+  `PAGE_<id>_TAB` (`page_id_of_tab()`): no other tab-bar item may have a
+  tag of that form. **A file's layout must never
   reach `charts.yaml` or the next live collector**, except by "Use for
   live data".
 - The frame cache is a `deque` of `cache_frames` frames: 32 for an
@@ -372,6 +379,11 @@ Read these before you change the code nearby. The status is in
 
 ## How to work here
 
+- **A dearpygui callback takes at most three parameters** (sender,
+  app_data, user_data). dearpygui counts them and gives `None` to a
+  fourth, so `lambda s, a, u, cb=cb: cb(u)` calls `None`. Put the action
+  in `user_data`. A test that calls `cb(u)` directly does not see this:
+  call it as `tests/test_gui_page_editor.py` `_click()` does.
 - **Put new amplitude assertions in `tests/test_measurement_validity.py`.**
   Its tones are off-bin where a test checks leakage, with a non-zero phase.
   `tests/test_sample.py` is on-bin on purpose. See CONTRIBUTING.md, "6.1

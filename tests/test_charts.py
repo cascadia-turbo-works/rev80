@@ -10,7 +10,7 @@ import logging
 import pytest
 import yaml
 
-from rev80 import charts
+from rev80 import charts, splits
 from rev80.charts import ChartSet, ChartSpec, PageSpec
 
 
@@ -625,3 +625,81 @@ def test_a_stored_xy_chart_is_read_as_an_orbit():
     spec = ChartSpec.from_dict({'chart_id': 'c1', 'chart_type': 'xy', 'name': 'XY',
                                 'channels': [0, 1], 'unit': 'g'})
     assert spec.chart_type == 'orbit'
+
+
+# ---------------------------------------------------------------------------
+# Split trees on a page: custom layouts
+# ---------------------------------------------------------------------------
+
+def _one_page(frames=('c1',), preset='single plot'):
+    cs = ChartSet((ChartSpec('c1', 'waveform', 'W', (0,)), ChartSpec('c2', 'spectrum', 'S', (0,))))
+    return ChartSet(cs.charts, (PageSpec('p1', 'Main', preset, frames),))
+
+
+def test_a_split_makes_a_preset_page_custom_and_adds_an_empty_frame():
+    cs = _one_page(('c1', 'c2'), '2 side by side').split_frame('p1', 0, splits.V)
+    page = cs.page('p1')
+    assert page.preset == charts.CUSTOM_PRESET
+    assert page.frames == ('c1', None, 'c2')
+
+
+def test_a_split_that_gives_a_preset_takes_its_name():
+    cs = _one_page().split_frame('p1', 0, splits.H)
+    assert cs.page('p1').preset == '2 side by side'
+    assert cs.page('p1').frames == ('c1', None)
+
+
+def test_a_closed_frame_sends_its_pane_to_no_page():
+    cs = _one_page(('c1', 'c2'), '2 stacked').close_frame('p1', 1)
+    assert cs.page('p1').preset == 'single plot'
+    assert [c.chart_id for c in cs.unplaced()] == ['c2']
+
+
+def test_the_last_frame_of_a_page_cannot_be_closed():
+    with pytest.raises(ValueError):
+        _one_page().close_frame('p1', 0)
+
+
+def test_a_dragged_ratio_makes_the_page_custom():
+    cs = _one_page(('c1', 'c2'), '2 side by side').with_split_ratios('p1', (), (700, 300))
+    assert cs.page('p1').preset == charts.CUSTOM_PRESET
+
+
+def test_a_custom_page_stores_its_tree_and_reads_back():
+    cs = _one_page(('c1', 'c2'), '2 side by side').split_frame('p1', 1, splits.V)
+    cs = cs.with_split_ratios('p1', (), (3, 1))
+    d = cs.to_dict()
+    assert d['pages'][0]['preset'] == charts.CUSTOM_PRESET and 'split' in d['pages'][0]
+    back = ChartSet.from_dict(yaml.safe_load(yaml.safe_dump(d)))
+    assert back.page('p1').frames == cs.page('p1').frames
+    assert splits.matches(back.page('p1').split, cs.page('p1').split)
+
+
+def test_a_preset_page_stores_no_tree():
+    assert 'split' not in _one_page().to_dict()['pages'][0]
+
+
+def test_a_custom_page_with_a_bad_tree_is_skipped():
+    d = _one_page().to_dict()
+    d['pages'][0].update(preset='custom', split=['x', [1], []])
+    assert ChartSet.from_dict(d).pages == ()
+
+
+def test_a_bad_tree_on_a_preset_page_falls_back_to_the_preset():
+    d = _one_page().to_dict()
+    d['pages'][0]['split'] = 'nonsense'
+    assert ChartSet.from_dict(d).page('p1').preset == 'single plot'
+
+
+def test_a_new_page_is_named_view_and_the_smallest_free_number():
+    cs = charts.default_layout([0])
+    assert charts.next_page_name(cs) == 'View 2'
+    cs = cs.with_new_page('View 3')
+    assert charts.next_page_name(cs) == 'View 2'
+
+
+def test_pane_labels_add_the_id_only_when_a_label_repeats():
+    cs = ChartSet((ChartSpec('c1', 'spectrum', 'S', (0,)), ChartSpec('c2', 'spectrum', 'S', (0,)),
+                   ChartSpec('c3', 'trend', 'T', (0,))))
+    assert charts.pane_labels(cs) == {'c1': 'S (Spectrum) [c1]', 'c2': 'S (Spectrum) [c2]',
+                                      'c3': 'T (Trend)'}
