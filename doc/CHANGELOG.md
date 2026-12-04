@@ -9,7 +9,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
-### feat/continuous-buffer — R80: the recording core (2026-12-03)
+### feat/continuous-buffer — R82: slow-roll runout tool (2026-12-03)
+
+#### Added
+- **Runout** tab in the configuration dialog: the DC gap signal of a
+  displacement probe while the shaft turns slowly, as a trend of the mean of
+  each point interval (1 to 1000 ms, default 10 ms), with the range
+  (max − min), the gap, min and max, in mV and in the probe's displacement
+  unit. Tachometer pulses are 1x marks. **Start** sets DC coupling on the
+  channel and starts the stream; **Stop** and the dialog close give back the
+  coupling. Points that touch overflow, a degraded block or a gap are left
+  out. Display only, no save. `runout.py` reads the recording (R81).
+
+### feat/continuous-buffer — R81: the recording core (2026-12-03)
 
 #### Added
 - `rev80.recording.Recording`: the continuous recording of a stream. A

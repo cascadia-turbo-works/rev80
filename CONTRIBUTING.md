@@ -192,12 +192,14 @@ doc/
 | `sample.py` | `AcquisitionSettings`, `VibeSample`, `ChannelResult` |
 | `collector.py` | `DataCollector`: stream lifecycle, ingestion, high-pass, frame cache, processing, trend, HDF5 save and load; `decimate_to_rate()`; `_write_channel_group()` |
 | `recording.py` | `Recording`: the continuous recording of a stream, a ring buffer of the last 120 s in mV with flag intervals, gap discontinuities and tachometer edges |
+| `runout.py` | `RunoutTrend`: the slow-roll runout trend, the mean of each point window of one channel of the recording, with breaks, range and 1x marks |
 | `tach.py` | Tachometer edge detection and shaft-speed estimate: `TachSettings`, `TachResult` |
 | `peaks.py` | Spectral peak selection against a local noise floor |
 | `envelope.py` | Envelope (demodulation) spectrum and `suggest_band()` |
 | `waterfall.py` | Waterfall rows: the frames in a region of interest, the row scale, the scale-bar value. No dearpygui import |
 | `gui.py` | `GUI`: dearpygui layout, render loop, dialogs, file I/O, monitor card, session browser |
 | `gui_charts_tab.py` | `ChartsTab`: the Charts tab of the configuration dialog; edits a working copy of the layout, applied at Close |
+| `gui_runout.py` | `RunoutTab`: the Runout tab of the configuration dialog; holds the channel in DC coupling while a run is on, gives the coupling back at Stop and at the dialog close |
 | `gui_charts.py` | `ChartsView`: one main-window tab for each page of `DataCollector.chart_layout()`, a pane in each frame, the renderers for each chart type, the summary pane (result cards in the record unit of each channel, reflowed to the pane width), the envelope band controls |
 | `gui_waterfall.py` | `WaterfallView`: the waterfall pane (a trend, a region-of-interest strip with a drag rectangle, one waterfall plot for each channel). Keeps the spectrum of each cached frame, so a new frame costs one transform for each channel |
 | `gui_pages.py` | Page grids: `split_heights()`, `columns_for()`, `build_grid()` (child-window rows, a stretch table for the columns), `fit_rows()`, `SizeWatch` (a size reported once it is still for 0.3 s). Sizes come from measured items, never from an estimate of free screen space |
@@ -629,9 +631,9 @@ each stream, and again after clipping stops and starts again.
 `DataCollector.recording` (`recording.py`) holds the last
 `RECORDING_WINDOW_S` = 120 s of the stream: every channel of every block,
 in mV, after the anti-alias filter and before the high-pass. It is the
-base of the continuous analyses of release 2.0 (tracked as R80). In this
-release nothing that the views show reads it yet; the frame cache is
-unchanged.
+base of the continuous analyses of release 2.0 (tracked as R81). The
+slow-roll runout tool (`runout.py`) is its only reader; the frame cache and
+the views are unchanged.
 
 - **One writer.** `_receive_data` appends each block once, in stream
   order, after it makes the block's `VibeSample`s. A new `Recording`

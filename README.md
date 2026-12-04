@@ -857,6 +857,46 @@ A shaft speed always shows its unit. 30 is a plausible RPM, Hz and rad/s.
 
 ---
 
+## Slow-roll runout
+
+Slow-roll runout is the gap signal of a displacement probe (a proximity
+probe) while the shaft turns slowly, often by hand. At slow roll there is no
+machine vibration: the probe reads only the quasi-static runout of the probe
+track. This electrical runout can differ from the mechanical runout that a
+dial indicator gives. Record the difference for the machine.
+
+The **Runout** tab of the configuration dialog is the tool. Later it moves to
+a Tools menu.
+
+1. Connect the probe to an input. In the **Channels** tab, set **Range** for
+   the gap voltage (±20 V for a −8 V to −12 V gap). Click **Close**.
+2. Optional: give the channel a sensor with a displacement unit (`mm`,
+   `in` or `mil`) and its sensitivity, for example 200 mV/mil. The readouts
+   are then in that unit too.
+3. Optional: set a tachometer channel (once per revolution). Its pulses show
+   as vertical 1x marks on the trend.
+4. Open the **Runout** tab. Select the **Channel** and the **Point
+   interval** (1 to 1000 ms, default 10 ms). Each point is the mean of the
+   signal in one interval.
+5. Click **Start**. Rev80 sets DC coupling on the channel and starts the
+   stream. The Channels tab shows the coupling locked.
+6. Turn the shaft through at least one revolution. Read **Range**: the
+   maximum minus the minimum of the trend.
+7. Click **Stop**, or close the dialog. The channel gets its coupling back.
+   The trend stays on the tab until the next **Start** or **Clear**.
+
+Rules:
+
+- A point whose interval touches an ADC overflow, a degraded block or a gap
+  in the stream is not drawn and is not in the range.
+- The 1x marks are not an angle scale. A shaft turned by hand does not turn
+  at a steady speed between two marks.
+- The trend holds at most 100 000 points (16.7 min at 10 ms). After that the
+  oldest points go.
+- The tool reads the raw signal: no high-pass, no integration.
+- **Start** is not available during a monitor recording.
+- The trend is not saved.
+
 ## Envelope analysis
 
 An **Envelope** chart finds rolling-element bearing defects (inner race,

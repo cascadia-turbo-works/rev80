@@ -15,6 +15,7 @@ from rev80.gui_charts import (  # noqa: F401 (envelope_search_fmax: re-export)
 )
 from rev80 import gui_cards
 from rev80.gui_charts_tab import ChartsTab
+from rev80.gui_runout import RunoutTab
 from rev80 import charts as rev80_charts
 from rev80 import peaks as rev80_peaks
 import rev80.config as _cfg
@@ -325,6 +326,8 @@ class GUI:
         self._charts = ChartsView(self)
         # The Charts tab of the configuration dialog. See gui_charts_tab.py.
         self._charts_tab = ChartsTab(self)
+        # The Runout tab: the slow-roll runout tool. See gui_runout.py.
+        self._runout_tab = RunoutTab(self)
         # Axes that _autoscale_plots locked; released one frame later.
         self._autoscale_locked: list[str] = []
         # The snapshot of the last displayed frame, for a tab change.
@@ -944,6 +947,7 @@ class GUI:
         # the measurable-speed floor, and whatever frame is currently loaded.
         # It early-returns when its dialog is not on screen.
         self._update_tach_tab()
+        self._runout_tab.update()
         self._check_status_timeout()
         pending, self._pending_collector = self._pending_collector, None
         if pending is not None:
@@ -1613,6 +1617,7 @@ class GUI:
         # regardless of which tab was used to open the dialog.
         self._populate_acq_tab()
         self._charts_tab.populate()
+        self._runout_tab.populate()
         if tab_tag == ui.CONFIG_TAB_DEVICE:
             self._start_device_discovery()
         elif tab_tag == ui.CONFIG_TAB_CHANNELS:
@@ -2405,6 +2410,9 @@ class GUI:
         coupling, range) are gated from calling reconnect_stream while the dialog is
         open, so this is the one and only reconnect point.
         """
+        # A runout run ends with the dialog: it gives the channel its
+        # coupling back before the widgets are read into the config.
+        self._runout_tab.on_dialog_close()
         # Apply all settings from every tab into collector.config
         self._apply_acq_settings_from_widgets()
 
@@ -3555,6 +3563,12 @@ class GUI:
                                                         tag=ui.TACH_PLOT_THRESH)
                                     dpg.add_scatter_series([], [], label="edges",
                                                            tag=ui.TACH_PLOT_EDGES)
+
+                    # ── Runout tab ─────────────────────────────────────────
+                    # The slow-roll runout tool, until the menu bar has Tools.
+                    with dpg.tab(label="Runout", tag=ui.CONFIG_TAB_RUNOUT):
+                        with dpg.child_window(autosize_x=True, height=-1):
+                            self._runout_tab.build()
 
                     # ── Charts tab ─────────────────────────────────────────
                     # Which channels show on which chart, in which unit.

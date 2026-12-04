@@ -355,6 +355,7 @@ class UI_Elements:
     CONFIG_TAB_MONITOR   = 'CONFIG_TAB_MONITOR'
     # Tachometer tab -- owns the tach role and its calibration.
     CONFIG_TAB_TACH      = 'CONFIG_TAB_TACH'
+    CONFIG_TAB_RUNOUT    = 'CONFIG_TAB_RUNOUT'
     # Charts tab -- edits the chart layout (gui_charts_tab.py).
     CONFIG_TAB_CHARTS    = 'CONFIG_TAB_CHARTS'
     CHARTS_TAB_TABLE_GROUP = 'CHARTS_TAB_TABLE_GROUP'
@@ -417,6 +418,18 @@ class UI_Elements:
     TACH_STREAM_BTN      = 'TACH_STREAM_BTN'
     TACH_WARN_BOX        = 'TACH_WARN_BOX'
     TACH_WARN_THEME      = 'TACH_WARN_THEME'
+    # Runout tab (gui_runout.py)
+    RUNOUT_CHANNEL       = 'RUNOUT_CHANNEL'
+    RUNOUT_INTERVAL_MS   = 'RUNOUT_INTERVAL_MS'
+    RUNOUT_START_BTN     = 'RUNOUT_START_BTN'
+    RUNOUT_CLEAR_BTN     = 'RUNOUT_CLEAR_BTN'
+    RUNOUT_STATUS        = 'RUNOUT_STATUS'
+    RUNOUT_READOUT       = 'RUNOUT_READOUT'
+    RUNOUT_PLOT          = 'RUNOUT_PLOT'
+    RUNOUT_PLOT_X        = 'RUNOUT_PLOT_X'
+    RUNOUT_PLOT_Y        = 'RUNOUT_PLOT_Y'
+    RUNOUT_SERIES        = 'RUNOUT_SERIES'
+    RUNOUT_MARKS         = 'RUNOUT_MARKS'
     # Result card of a tachometer channel: its rate.
     @staticmethod
     def ch_tach_group(ch: int) -> str:

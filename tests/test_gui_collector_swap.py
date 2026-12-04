@@ -9,6 +9,7 @@ file's. The tests use a GUI shell with no dearpygui context.
 
 import inspect
 from datetime import datetime
+from types import SimpleNamespace
 
 import dearpygui.dearpygui as dpg
 import numpy as np
@@ -206,6 +207,7 @@ def test_render_thread_swaps_a_pending_collector(app, tmp_path):
     new.load_data(path)
     app._pending_collector = new
     app._update_tach_tab = lambda: None
+    app._runout_tab = SimpleNamespace(update=lambda: None)
     app._check_status_timeout = lambda: None
     app._display_frame = lambda: None
     app._update_tach_cards = lambda: None
