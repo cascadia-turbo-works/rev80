@@ -191,6 +191,7 @@ doc/
 | `config.py` | Config directory, YAML load and save (atomic), built-in defaults, `channel_role_state()`, `charts_config_path()` |
 | `sample.py` | `AcquisitionSettings`, `VibeSample`, `ChannelResult` |
 | `collector.py` | `DataCollector`: stream lifecycle, ingestion, high-pass, frame cache, processing, trend, HDF5 save and load; `decimate_to_rate()`; `_write_channel_group()` |
+| `recording.py` | `Recording`: the continuous recording of a stream, a ring buffer of the last 120 s in mV with flag intervals, gap discontinuities and tachometer edges |
 | `tach.py` | Tachometer edge detection and shaft-speed estimate: `TachSettings`, `TachResult` |
 | `peaks.py` | Spectral peak selection against a local noise floor |
 | `envelope.py` | Envelope (demodulation) spectrum and `suggest_band()` |
@@ -622,6 +623,40 @@ USB power problem. The overflow warning is logged once for each channel for
 each stream, and again after clipping stops and starts again.
 
 ---
+
+### 4.10 The recording
+
+`DataCollector.recording` (`recording.py`) holds the last
+`RECORDING_WINDOW_S` = 120 s of the stream: every channel of every block,
+in mV, after the anti-alias filter and before the high-pass. It is the
+base of the continuous analyses of release 2.0 (tracked as R80). In this
+release nothing that the views show reads it yet; the frame cache is
+unchanged.
+
+- **One writer.** `_receive_data` appends each block once, in stream
+  order, after it makes the block's `VibeSample`s. A new `Recording`
+  starts when there is none (stream start, `reset_data_store()`) or when
+  the channel list or the rate changes.
+- **Copies only.** One lock covers each copy in (`append`) and each copy
+  out (`read`). A reader gets a float64 copy, never a view into the ring.
+  Measured on an i7-1260P: `append` of 8 channels × 3200 samples 0.04 ms,
+  × 25600 samples 0.86 ms; `read` of 1 s of one channel 0.02 ms. Not
+  measured on a Pi.
+- **Index, not time.** A sample has an absolute index from the recording
+  start, with no holes. A gap (the first block after a lost scope came
+  back) adds a discontinuity: `time_of()` maps each index through the
+  `rel_time` of the first block of its segment. The time of a block's
+  first sample is its `rel_time`, as for a frame.
+- **Flags are intervals.** Overflow (one bit for each channel) and
+  degraded blocks are kept as index intervals. `flags(start, stop)` gives
+  what a range touches; `RangeFlags.valid_for(ch)` is False when the range
+  touches overflow on that channel, a degraded block or a discontinuity.
+- **Tachometer edges** are absolute fractional indices, from the block's
+  `TachResult.edge_times_s`, with no RPM gate.
+- **Memory.** float32: 25600 Hz × 4 B = 102 kB/s for each channel, 98 MB
+  for 8 channels. float32 has 6e-8 relative error, against 1.5e-5 for one
+  16-bit ADC step. The window has no setting yet; the Pi window is open
+  (R65).
 
 ## 5. Design evidence
 

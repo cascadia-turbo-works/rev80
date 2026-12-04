@@ -19,6 +19,7 @@ from rev80 import _profile
 from rev80 import peaks as rev80_peaks
 from rev80._paths import data_dir
 from rev80.picoscope import _AA_STOPBAND_DB
+from rev80.recording import Recording
 from rev80.scope_sensor import ScopeSensor
 from rev80.tach import TachSettings, tach_result
 from rev80.util import CHANNEL_ROLES, DEFAULT_CHANNEL_ROLE
@@ -479,6 +480,9 @@ class DataCollector:
         self._cache_cursor = 0
         self._advanced_frame = None
         self._last_frame_t = None
+        # The continuous recording of the stream (CONTRIBUTING 4.10). The
+        # acquisition thread makes a new one on its next block.
+        self.recording: 'Recording | None' = None
         self.init_trend_channels()
         log.info("Reset data store.")
 
@@ -990,7 +994,28 @@ class DataCollector:
                 _tach_config_key=tach_key,
             )
 
+        self._record_block(channels, samplerate, samp, overflow_mask, degraded,
+                           samples)
         self._data_callback(samples)
+
+    def _record_block(self, channels: list, samplerate: float, samp: dict,
+                      overflow_mask: int, degraded: bool, samples: dict) -> None:
+        """Append one block to the recording, in stream order (acquisition thread).
+
+        A new recording starts when there is none or the channels or the rate
+        changed. The block's flags and tachometer edges go with it.
+        """
+        rec = self.recording
+        if (rec is None or rec.channels != tuple(channels)
+                or rec.samplerate != samplerate):
+            rec = Recording(channels, samplerate)
+            self.recording = rec
+        edges = {ch: s.tach.edge_times_s for ch, s in samples.items()
+                 if s.tach is not None}
+        block = np.column_stack([samples[ch].data for ch in channels])
+        rec.append(block, rel_time=float(samp["rel_time"]),
+                   overflow_mask=overflow_mask, degraded=degraded,
+                   gap=bool(samp.get("gap", False)), edge_times_s=edges)
 
     def _data_callback(self, samples: dict):
         """Store raw frame and signal that new data is available.

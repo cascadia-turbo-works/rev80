@@ -9,6 +9,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### feat/continuous-buffer — R80: the recording core (2026-12-03)
+
+#### Added
+- `rev80.recording.Recording`: the continuous recording of a stream. A
+  ring buffer of the last 120 s of every channel in mV (float32), after the
+  anti-alias filter and before the high-pass, with overflow and degraded
+  intervals, gap discontinuities and tachometer edges. `DataCollector`
+  appends each block in `receive_data`. Nothing that the views show reads
+  it yet. 8 channels × 3200 samples: 0.04 ms for each block (i7-1260P).
+  CONTRIBUTING 4.10.
+
 ### feat/continuous-buffer — anti-alias continuity across blocks (2026-12-03)
 
 #### Fixed
