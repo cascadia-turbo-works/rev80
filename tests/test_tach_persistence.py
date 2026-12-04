@@ -157,7 +157,7 @@ def test_reloaded_tach_trend_is_restored(tmp_path):
     _, path = _saved(tmp_path, frames=3)
     dc2 = vc.DataCollector(config=vc.AcquisitionSettings())
     dc2.load_data(path)
-    _, rpms = dc2.get_rpm_trend()[1]
+    rpms = dc2.get_rpm_trend()[1].rpm
     assert len(rpms) == 3
 
 
@@ -225,3 +225,33 @@ def test_duty_survives_the_round_trip(tmp_path):
     dc2.load_data(path)
     reloaded = dc2.current_frame()[1].tach.duty_cycle
     assert reloaded == pytest.approx(live, rel=1e-9)
+
+
+def test_tach_trend_quality_and_spread_round_trip(tmp_path):
+    dc = _collector(tmp_path)
+    dc._update_tach_trend(1, 0.0, 1800.0)
+    dc._update_tach_trend(1, 1.0, 1850.0, tach.QUALITY_UNSTEADY, (1820.0, 1880.0))
+    _feed(dc)
+    path = tmp_path / 'q.h5'
+    dc.save_data(path)
+    with h5py.File(path, 'r') as f:
+        assert list(f['tach_trend/1/quality'].asstr()[()]) == ['ok', 'unsteady']
+    dc2 = vc.DataCollector(config=vc.AcquisitionSettings())
+    dc2.load_data(path)
+    trend = dc2.get_rpm_trend()[1]
+    assert trend.quality == ['ok', 'unsteady']
+    assert trend.rpm_p10[1] == 1820.0 and trend.rpm_p90[1] == 1880.0
+    assert np.isnan(trend.rpm_p10[0])
+
+
+def test_a_tach_trend_with_no_quality_reads_as_ok(tmp_path):
+    """Before quality was stored, only 'ok' readings went to the trend."""
+    _, path = _saved(tmp_path, frames=3)
+    with h5py.File(path, 'a') as f:
+        for key in ('quality', 'rpm_p10', 'rpm_p90'):
+            del f['tach_trend/1'][key]
+    dc2 = vc.DataCollector(config=vc.AcquisitionSettings())
+    dc2.load_data(path)
+    trend = dc2.get_rpm_trend()[1]
+    assert trend.quality == ['ok'] * 3
+    assert all(np.isnan(trend.rpm_p10))

@@ -679,8 +679,12 @@ def _trend_with_rpm(view, unit='in/s', mode='RMS'):
     _tach_on_1(view)
     dc = view.collector
     _set_record(dc, 0, unit, mode)
+    nan = float('nan')
     dc.tach_trend[1] = {'rel_times': [0.0, 0.5, 1.0, 1.5],
-                        'rpm': [1800.0, float('nan'), 1806.0, 1803.0]}
+                        'rpm': [1800.0, nan, 1806.0, 1803.0],
+                        'rpm_p10': [nan, nan, 1790.0, nan],
+                        'rpm_p90': [nan, nan, 1830.0, nan],
+                        'quality': ['ok', 'ok', 'unsteady', 'ok']}
     dc.chart_set = ChartSet((ChartSpec('c1', 'trend', 'T', channels=(0,), show_rpm=True, tach_channel=1),))
     view.rebuild()
     view.render(dc.snapshot(), force='p1')
@@ -693,6 +697,28 @@ def test_shaft_speed_on_y2_skips_a_missing_reading(view):
     assert list(ys) == pytest.approx([1800.0, 1806.0, 1803.0])
     assert dpg.get_item_parent(ui.chart_rpm('c1')) == dpg.get_alias_id(
         ui.chart_axis('c1', 'y2'))
+
+
+def test_a_flagged_shaft_speed_has_a_marker_and_a_10_90_bar(view):
+    """The line goes through every point; only the unsteady one is marked."""
+    xs, _ = _trend_with_rpm(view)
+    assert list(xs) == [0.0, 1.0, 1.5], 'the line is continuous through the flag'
+    mx, my = dpg.get_value(ui.chart_rpm_flag('c1', 'marker'))[:2]
+    assert list(mx) == [1.0] and list(my) == pytest.approx([1806.0])
+    bx, by, below, above = dpg.get_value(ui.chart_rpm_flag('c1', 'bar'))[:4]
+    assert list(bx) == [1.0]
+    assert list(below) == pytest.approx([16.0]) and list(above) == pytest.approx([24.0])
+    y2 = dpg.get_alias_id(ui.chart_axis('c1', 'y2'))
+    for part in ('marker', 'bar'):
+        assert dpg.get_item_parent(ui.chart_rpm_flag('c1', part)) == y2
+
+
+def test_the_flag_bar_is_in_the_rotation_unit(view):
+    view.collector.config.rotation_unit = 'Hz'
+    _trend_with_rpm(view)
+    _, by, below, above = dpg.get_value(ui.chart_rpm_flag('c1', 'bar'))[:4]
+    assert list(by) == pytest.approx([30.1])
+    assert list(below) == pytest.approx([16.0 / 60]) and list(above) == pytest.approx([24.0 / 60])
 
 
 def test_shaft_speed_has_no_unit_scaling(view):

@@ -600,3 +600,45 @@ def test_block_opening_mid_pulse_contributes_no_partial_width():
     rolled = np.roll(x, -int(0.25 * HW_FS / 30.0))
     r = tach.tach_result(rolled, HW_FS)
     assert r.duty_cycle == pytest.approx(duty, abs=0.02)
+
+
+# --- rpm_spread: the error bar of a flagged trend point -----------------------
+
+def _result_from_edges(edge_times_s, ppr=1):
+    fs = 25600.0
+    return tach.estimate_rpm(np.asarray(edge_times_s) * fs, fs,
+                             settings=tach.TachSettings(pulses_per_rev=ppr))
+
+
+def test_rpm_spread_of_a_steady_shaft_is_its_speed():
+    res = _result_from_edges(np.arange(31) / 30.0)          # 1800 RPM
+    lo, hi = res.rpm_spread
+    assert lo == pytest.approx(1800.0, rel=1e-9)
+    assert hi == pytest.approx(1800.0, rel=1e-9)
+
+
+def test_rpm_spread_of_a_ramp_holds_the_10_and_90_percentiles():
+    # Revolution k at cycles(t) = f0 t + a t^2 / 2: 25 to 35 rev/s in 1 s.
+    f0, a = 25.0, 10.0
+    k = np.arange(31)
+    t = (-f0 + np.sqrt(f0 * f0 + 2.0 * a * k)) / a
+    res = _result_from_edges(t)
+    assert res.quality == tach.QUALITY_UNSTEADY
+    speeds = 60.0 / np.diff(t)
+    lo, hi = res.rpm_spread
+    assert lo == pytest.approx(np.percentile(speeds, 10.0))
+    assert hi == pytest.approx(np.percentile(speeds, 90.0))
+    assert lo < res.rpm < hi
+
+
+def test_rpm_spread_uses_whole_revolutions():
+    """Unequal line spacing of a 4 ppr encoder does not widen the bar."""
+    lines = np.array([0.0, 0.22, 0.5, 0.78])                 # of one revolution
+    t = (np.arange(10)[:, None] + lines[None, :]).ravel() / 30.0
+    lo, hi = _result_from_edges(t, ppr=4).rpm_spread
+    assert lo == pytest.approx(1800.0, rel=1e-9)
+    assert hi == pytest.approx(1800.0, rel=1e-9)
+
+
+def test_rpm_spread_is_none_without_a_reading():
+    assert _result_from_edges([0.0, 0.1]).rpm_spread is None

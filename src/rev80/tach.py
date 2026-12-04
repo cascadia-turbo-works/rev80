@@ -102,6 +102,11 @@ _MIN_EDGES_FOR_DRIFT: int = 5
 # MIN_REVS = 2.0 makes each half span one revolution, so once-per-rev
 # modulation does not read as drift.
 
+SPREAD_PERCENTILES: tuple[float, float] = (10.0, 90.0)
+# The range of the speed inside one frame, shown as the error bar of a flagged
+# point on the RPM trend. 10 and 90, not min and max, so that one missing or
+# extra edge does not set the bar.
+
 QUALITY_OK = 'ok'
 QUALITY_NO_SIGNAL = 'no_signal'
 QUALITY_TOO_FEW_EDGES = 'too_few_edges'
@@ -231,9 +236,31 @@ class TachResult:
         """True when the quality is 'ok'.
 
         'inconsistent' and 'unsteady' readings have an rpm, but must not go to
-        a trend, a baseline or an alarm.
+        the speed gate, a baseline or an alarm. The RPM trend shows them with
+        their quality.
         """
         return self.quality == QUALITY_OK
+
+    @property
+    def rpm_spread(self) -> 'tuple[float, float] | None':
+        """The SPREAD_PERCENTILES of the speed of each whole revolution, in RPM.
+
+        A revolution is `pulses_per_rev` intervals, so the spacing error of an
+        encoder's lines cancels, as it does for MIN_REVS. Consecutive
+        revolutions overlap. None when there is no reading.
+        """
+        if self.rpm is None:
+            return None
+        ppr = max(1, int(self.pulses_per_rev))
+        t = np.asarray(self.edge_times_s, dtype=np.float64)
+        if t.size <= ppr:
+            return None
+        periods = t[ppr:] - t[:-ppr]
+        periods = periods[periods > 0]
+        if periods.size == 0:
+            return None
+        lo, hi = np.percentile(60.0 / periods, SPREAD_PERCENTILES)
+        return float(lo), float(hi)
 
 
 # --------------------------------------------------------------------------

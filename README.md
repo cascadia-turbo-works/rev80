@@ -302,8 +302,12 @@ The pane types are:
   the unit, the amplitude mode and the declared band. Burst trigger times
   show as vertical lines when you load a session. With **Shaft speed** on,
   a second y axis shows the shaft speed in the **Rate units** of the
-  Tachometer tab. A channel unit does not change it. A frame with no usable
-  reading has no point.
+  Tachometer tab. A channel unit does not change it. The line goes through
+  every reading. A reading with the quality `unsteady` or `inconsistent`
+  (for example during a startup or a coastdown) also has an open circle
+  and a vertical bar from the 10th to the 90th percentile of the speed in
+  its frame. A frame with no reading, or a reading below the slowest
+  measurable shaft, has no point. See [Reading quality](#reading-quality).
 - **Envelope**: the envelope spectrum of a demodulation band, in the
   sensor quantity (for example `g` for an accelerometer whose record unit
   is `in/s`) and the channel's amplitude mode. 0-P is the sideband
@@ -861,8 +865,16 @@ fault: you can set up the tach on a machine that does not turn.
 | `unsteady` | Speed change above 1.0 % over the frame (verified with an AWG speed ramp on a 4824A) | Yes |
 
 > **Caution:** An `inconsistent` or `unsteady` reading still shows a speed.
-> Rev80 does not use it for the speed gate or the shaft-speed trend. Read
-> the quality text before you use the speed.
+> The speed gate, the baselines and the alarms do not use it: the gate fails
+> closed on that frame. Read the quality text before you use the speed.
+
+The shaft-speed trend shows every reading, also an `unsteady` or
+`inconsistent` one, so a startup, a coastdown or a load change shows. Such a
+point has an open circle and a bar from the 10th to the 90th percentile of
+the speed of each revolution in the frame. A long bar on a steady machine
+with `inconsistent` quality means a missing or extra edge: check the
+sensor. The end of a coastdown below the slowest measurable shaft has no
+points.
 
 A tachometer channel has no sensor, no unit, no spectrum and no overall. Its
 data is stored as edge times, not as a waveform: about 30 values each second
@@ -1608,6 +1620,9 @@ by default in `~/Documents/Rev80/data/`. The file is not compressed.
 /trend/{ch}/kurtosis                (M,) float64
 /tach_trend/{ch}/rel_times          (M,) float64, s
 /tach_trend/{ch}/rpm                (M,) float64, RPM
+/tach_trend/{ch}/rpm_p10            (M,) float64, RPM, 10th percentile in the frame (NaN = none)
+/tach_trend/{ch}/rpm_p90            (M,) float64, RPM, 90th percentile in the frame (NaN = none)
+/tach_trend/{ch}/quality            (M,) str: ok | unsteady | inconsistent
 ```
 
 ### Monitor sessions (version 7)
@@ -1639,7 +1654,10 @@ Monitor Mode writes `{output}/{session_id}/session.h5`. The `session_id` is
 ```
 
 `rpm` is `NaN` when there is no reading. Rev80 opens a file of exactly the
-version that it writes (6 for measurements, 7 for sessions).
+version that it writes (6 for measurements, 7 for sessions). A version-6
+measurement file with no `/tach_trend/{ch}/quality` opens with every
+shaft-speed point as `ok`: before that dataset, only `ok` readings were
+trended.
 
 `orders_mv` is on a vibration channel group of a frame that the live
 display processed: the five overalls in mV RMS, integration orders −2 to

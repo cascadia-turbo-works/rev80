@@ -691,6 +691,11 @@ class UI_Elements:
         return f'CHART_{cid}_RPM'
 
     @staticmethod
+    def chart_rpm_flag(cid: str, part: str) -> str:
+        """A flagged shaft-speed reading on y2: part 'marker' or 'bar'."""
+        return f'CHART_{cid}_RPM_FLAG_{part}'
+
+    @staticmethod
     def chart_one_x(cid: str, ch: int) -> str:
         return f'CHART_{cid}_ONE_X_CH{ch}'
 

@@ -157,7 +157,7 @@ def test_rpm_is_trended_separately():
     for i in range(3):
         _feed(dc, seed=5 + i)
         tick(dc)
-    times, rpms = dc.get_rpm_trend()[1]
+    rpms = dc.get_rpm_trend()[1].rpm
     assert len(rpms) == 3
     assert all(r == pytest.approx(RPM, rel=5e-3) for r in rpms)
 
@@ -220,3 +220,42 @@ def test_a_dead_tach_channel_reports_no_signal_not_zero():
     })
     assert dc.current_rpm() is None
     assert dc.data['frame_cache'][-1][1].tach.quality == tach.QUALITY_NO_SIGNAL
+
+
+# --- a speed ramp is on the RPM trend -----------------------------------------
+
+def _ramp_pulses(cfg, rpm_start, rpm_end):
+    """One raw-rate block of 1 ppr pulses whose speed rises linearly."""
+    fs, n = float(cfg.raw_samplerate), int(cfg.raw_blocksize)
+    dur = n / fs
+    f0, a = rpm_start / 60.0, (rpm_end - rpm_start) / 60.0 / dur
+    k = np.arange(int(f0 * dur + 0.5 * a * dur * dur) + 1)
+    starts = (-f0 + np.sqrt(f0 * f0 + 2.0 * a * k)) / a + 0.01
+    t = np.arange(n) / fs
+    x = np.zeros(n)
+    for s in starts:
+        x[(t >= s) & (t < s + sim.DEFAULT_TACH_WIDTH_S)] = 1.0
+    return x * sim.DEFAULT_TACH_AMPLITUDE_MV
+
+
+def test_a_speed_ramp_is_trended_with_its_flag():
+    """Before: an 'unsteady' reading got no point, so a startup was a blank trend."""
+    dc = _collector(streaming=True)
+    cfg = dc.config
+    cfg.speed_gate_enabled = True
+    ramps = ((1200.0, 1500.0), (1500.0, 1800.0), (1800.0, 2100.0))
+    for i, (lo, hi) in enumerate(ramps):
+        vib = sim.GenerateMachineWithTach(sim._RawRateView(cfg), running_rate=30.0,
+                                          severity=1.0, seed=5 + i)[0]
+        dc.receive_data({
+            'data': np.column_stack([vib, _ramp_pulses(cfg, lo, hi)]),
+            'channels': [0, 1], 'status': 'OKAY',
+            'timestamp': datetime(2026, 9, 1), 'rel_time': float(i),
+            'samplerate': cfg.raw_samplerate, 'overflow_mask': 0, 'degraded': False,
+        })
+        assert tick(dc)[0].speed_ok is False, 'the gate stays closed on a ramp'
+    trend = dc.get_rpm_trend()[1]
+    assert trend.quality == [tach.QUALITY_UNSTEADY] * 3
+    assert np.all(np.diff(trend.rpm) > 0)
+    for (lo, hi), r, p10, p90 in zip(ramps, trend.rpm, trend.rpm_p10, trend.rpm_p90):
+        assert lo < p10 < r < p90 < hi

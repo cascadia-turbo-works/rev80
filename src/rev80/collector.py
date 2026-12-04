@@ -7,7 +7,7 @@ from collections import deque
 from datetime import datetime
 from fractions import Fraction
 from pathlib import Path
-from typing import Dict, Union
+from typing import Dict, NamedTuple, Union
 
 import h5py
 import numpy as np
@@ -20,7 +20,7 @@ from rev80 import peaks as rev80_peaks
 from rev80._paths import data_dir
 from rev80.picoscope import _AA_STOPBAND_DB
 from rev80.scope_sensor import ScopeSensor
-from rev80.tach import TachSettings, tach_result
+from rev80.tach import QUALITY_OK, TachSettings, slowest_rpm_for, tach_result
 from rev80.util import CHANNEL_ROLES, DEFAULT_CHANNEL_ROLE
 
 log = rev80.get_logger("collector")
@@ -320,6 +320,24 @@ class FrameViews:
         return self._collector.results_for(self._snapshot, unit or None, mode or None)
 
 
+class RpmTrend(NamedTuple):
+    """The RPM trend of one tachometer channel; parallel sequences.
+
+    `quality` is the TachResult quality of each point. A point that is not
+    'ok' is on the trend but not in the speed gate, a baseline or an alarm.
+    `rpm_p10` and `rpm_p90` are its `TachResult.rpm_spread`, NaN when unknown.
+    """
+    rel_times: list
+    rpm: list
+    rpm_p10: list
+    rpm_p90: list
+    quality: list
+
+
+#: The arrays of one channel in `DataCollector.tach_trend`, trimmed together.
+_TACH_TREND_KEYS = ('rel_times', 'rpm', 'rpm_p10', 'rpm_p90', 'quality')
+
+
 class DataCollector:
     """Collect, filter, cache, process and save multi-channel vibration data.
 
@@ -549,27 +567,49 @@ class DataCollector:
 
     @staticmethod
     def _empty_tach_trend() -> dict:
-        return {'rel_times': np.empty(0), 'rpm': np.empty(0)}
+        return {'rel_times': np.empty(0), 'rpm': np.empty(0),
+                'rpm_p10': np.empty(0), 'rpm_p90': np.empty(0),
+                'quality': np.empty(0, dtype=object)}
 
-    def _update_tach_trend(self, ch: int, rel_time: float, rpm: float) -> None:
+    def _update_tach_trend(self, ch: int, rel_time: float, rpm: float,
+                           quality: str = QUALITY_OK,
+                           spread: 'tuple[float, float] | None' = None) -> None:
         if ch not in self.tach_trend:
             self.tach_trend[ch] = self._empty_tach_trend()
         td = self.tach_trend[ch]
+        p10, p90 = spread if spread is not None else (np.nan, np.nan)
+        point = {'rel_times': rel_time, 'rpm': rpm, 'rpm_p10': p10,
+                 'rpm_p90': p90, 'quality': quality}
         keep = self.config.trend_max_points
-        td['rel_times'] = np.append(td['rel_times'], rel_time)[-keep:]
-        td['rpm'] = np.append(td['rpm'], rpm)[-keep:]
+        for key in _TACH_TREND_KEYS:
+            td[key] = np.append(td[key], np.asarray([point[key]], dtype=td[key].dtype))[-keep:]
 
-    def get_rpm_trend(self) -> dict:
-        """{ch: (rel_times, rpm)} for every tachometer channel.
+    def trends_reading(self, res) -> bool:
+        """Does this TachResult get an RPM trend point?
+
+        Every reading with an rpm at or above the slowest speed that a frame
+        can read, whatever its quality: a startup or a coastdown is
+        'unsteady'. A slower reading has enough edges only at some start
+        phases; it would come and go. The speed gate does not use this.
+        """
+        if res.rpm is None or not np.isfinite(res.rpm):
+            return False
+        floor = slowest_rpm_for(self.config.acquisition_period, res.pulses_per_rev)
+        return res.rpm >= floor
+
+    def _add_tach_point(self, ch: int, res) -> None:
+        if self.trends_reading(res):
+            self._update_tach_trend(ch, res.rel_time, res.rpm, res.quality, res.rpm_spread)
+
+    def get_rpm_trend(self) -> 'dict[int, RpmTrend]':
+        """{ch: RpmTrend} for every tachometer channel.
 
         Deliberately not folded into get_trend_for_display(): that applies
         sensitivity, SI and amplitude-mode scaling, none of which mean
         anything for a shaft speed.
         """
-        return {
-            ch: (list(td['rel_times']), list(td['rpm']))
-            for ch, td in self.tach_trend.items()
-        }
+        return {ch: RpmTrend(*(list(td[k]) for k in _TACH_TREND_KEYS))
+                for ch, td in self.tach_trend.items()}
 
     # ------------------------------------------------------------------
     # Highpass filtering
@@ -1185,7 +1225,8 @@ class DataCollector:
         and degraded frames are not trended, as for a live stream. Crest
         factor and kurtosis are read from the stored `scalars_json`
         (`scalars[i]`, record unit), NaN when absent. The shaft-speed trend
-        holds the usable readings of the tachometer samples.
+        holds every reading of the tachometer samples, with its quality, as
+        for a live stream.
         """
         frames = list(self.data["frame_cache"])
         trend: dict[int, dict[str, np.ndarray]] = {}
@@ -1214,21 +1255,31 @@ class DataCollector:
             }
         self.trend = trend
 
-        tach_trend: dict[int, dict[str, np.ndarray]] = {}
+        self.tach_trend = {}
         for ch in self.config.tach_channels:
-            rel, rpm = [], []
+            self.tach_trend[ch] = self._empty_tach_trend()
             for frame in frames:
                 sample = frame.get(ch)
-                if sample is None:
-                    continue
-                res = self.tach_for(ch, sample)
-                # Usable readings only, as for a live trend and the speed gate.
-                if res.rpm is not None and res.is_usable:
-                    rel.append(float(sample.rel_time))
-                    rpm.append(float(res.rpm))
-            tach_trend[ch] = {"rel_times": np.asarray(rel, dtype=np.float64),
-                              "rpm": np.asarray(rpm, dtype=np.float64)}
-        self.tach_trend = tach_trend
+                if sample is not None:
+                    self._add_tach_point(ch, self.tach_for(ch, sample))
+
+    @staticmethod
+    def _read_tach_trend(cg) -> dict:
+        """One channel of `/tach_trend`.
+
+        A file saved before the quality was stored held only 'ok' readings,
+        so its points read as 'ok', with no spread.
+        """
+        rel = np.array(cg["rel_times"][()], dtype=np.float64)
+        nan = np.full(rel.size, np.nan)
+        return {
+            "rel_times": rel,
+            "rpm":     np.array(cg["rpm"][()], dtype=np.float64),
+            "rpm_p10": np.array(cg["rpm_p10"][()], dtype=np.float64) if "rpm_p10" in cg else nan,
+            "rpm_p90": np.array(cg["rpm_p90"][()], dtype=np.float64) if "rpm_p90" in cg else nan.copy(),
+            "quality": (np.array(cg["quality"].asstr()[()], dtype=object) if "quality" in cg
+                        else np.full(rel.size, QUALITY_OK, dtype=object)),
+        }
 
     @staticmethod
     def _stored_scalars(grp) -> dict:
@@ -1770,7 +1821,8 @@ class DataCollector:
         browsed frame, or for a frame that was already advanced (a redisplay
         after a settings change). The trend holds the five mV orders of the
         record view, crest factor and kurtosis (never averaged). A clipped or
-        degraded frame is not trended; only a usable shaft speed is.
+        degraded frame is not trended. Every shaft-speed reading is trended
+        with its quality (`trends_reading`).
         """
         frame = snapshot.frame
         if not snapshot.is_live or not frame or frame is self._advanced_frame:
@@ -1781,9 +1833,7 @@ class DataCollector:
             tsample = frame.get(tch)
             if tsample is None:
                 continue
-            tres = self.tach_for(tch, tsample)
-            if tres.rpm is not None and tres.is_usable:
-                self._update_tach_trend(tch, tres.rel_time, tres.rpm)
+            self._add_tach_point(tch, self.tach_for(tch, tsample))
         for ch in self.config.vibration_channels:
             sample = frame.get(ch)
             if sample is None or sample.blocksize <= 1:
@@ -1924,8 +1974,11 @@ class DataCollector:
                         cg = tt_grp.create_group(str(ch))
                         cg.create_dataset("rel_times",
                                           data=np.asarray(td["rel_times"], dtype=np.float64))
-                        cg.create_dataset("rpm",
-                                          data=np.asarray(td["rpm"], dtype=np.float64))
+                        for key in ("rpm", "rpm_p10", "rpm_p90"):
+                            cg.create_dataset(key, data=np.asarray(td[key], dtype=np.float64))
+                        cg.create_dataset("quality",
+                                          data=np.asarray(td["quality"], dtype=object),
+                                          dtype=h5py.string_dtype('ascii'))
 
             # ── /trend ─────────────────────────────────────────────────
             # Each channel has its own rel_times axis + (M,5) orders matrix.
@@ -1985,10 +2038,7 @@ class DataCollector:
                 for ch_str, cg in f["tach_trend"].items():
                     if not ch_str.isdigit():
                         continue
-                    self.tach_trend[int(ch_str)] = {
-                        "rel_times": np.array(cg["rel_times"][()], dtype=np.float64),
-                        "rpm":       np.array(cg["rpm"][()], dtype=np.float64),
-                    }
+                    self.tach_trend[int(ch_str)] = self._read_tach_trend(cg)
 
             if "trend" in f:
                 # Per-channel (M, 5) orders matrix, in mV
