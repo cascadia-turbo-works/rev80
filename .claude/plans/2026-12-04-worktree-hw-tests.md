@@ -142,7 +142,10 @@ Scripts: `w1_block_edge.py`, `w1_rec.py` in the scratchpad.
 
 - `feat/r47-settling` and `feat/rpm-trend-quality` merged into
   `feat/plot-setup`; 1804 passed offline.
-- `feat/continuous-buffer` is release 2.0 work, and PROGRESS freezes the
-  1.0.0 scope. Its merge is on `merge/plot-setup-with-continuous-buffer`
-  (1846 passed offline), not on `feat/plot-setup`, until the owner decides.
+- `feat/continuous-buffer` (R81 to R84, the runout DC trend included):
+  the owner corrected "release 2.0": all of it is for 1.0.0. Do not merge
+  it until its plan is complete (owner, 2026-12-04). A resolved merge is on
+  `merge/plot-setup-with-continuous-buffer` (1846 passed offline); redo it
+  if `feat/plot-setup` moves on. The "release 2.0" text in PROGRESS R83 and
+  R84 on that branch must change at the merge.
 - Hardware tests on the merged branch: not run; a rev80 GUI held the scope.
