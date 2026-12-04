@@ -488,14 +488,15 @@ threshold and count. Every new idea from now on goes to the tracker as
 (open maximized, dialog at proportional bounds) is open: merge it in step 2
 or close it.
 
-Two branches from `feat/plot-setup` are open on another computer:
+Merged into this branch on 2026-12-04 (owner):
 
-- `feat/rpm-trend-quality` (R77): done, waits for a live test. It adds
-  `rpm_p10`, `rpm_p90` and `quality` to `/tach_trend` in measurement
-  files of version 6. Version 6 is not released yet. **Decision needed:**
-  put R77 in 1.0.0, or move it after 1.0.0 with a version bump to 7 in M4.
-- `feat/r47-settling` (R47): in progress, no file-layout change. Park it
-  until M3.
+- `feat/rpm-trend-quality` (R77): in 1.0.0. It adds `rpm_p10`, `rpm_p90`
+  and `quality` to `/tach_trend` in the unreleased version-6 files.
+- `feat/r47-settling` (R47): `rel_time` 0 on the first frame and the
+  settling probe. Flagging the settling frames stays open.
+- `feat/continuous-buffer`, phases A to C and F: the anti-alias continuity
+  fix (R83), the recording (R81), the runout tool (R82) and Capture (R84).
+  Its phases D and E come after 1.0.0.
 
 No other branch joins 1.0.0. A defect found in the steps
 below is fixed on the branch; a change of behaviour is not.
